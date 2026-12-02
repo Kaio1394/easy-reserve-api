@@ -38,6 +38,7 @@ public class WorkspaceModuleServiceImpl implements WorkspaceModuleService {
     @Transactional
     @Override
     public WorkspaceModuleGetDto add(WorkspaceModuleCreateDto dto) {
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(dto.workspaceId());
         if (workspaceModuleRepository.findByWorkspaceIdAndModuleId(dto.workspaceId(), dto.moduleId()).isPresent()) {
             throw new RuntimeException("O módulo já está vinculado a este workspace");
         }
@@ -85,6 +86,7 @@ public class WorkspaceModuleServiceImpl implements WorkspaceModuleService {
     public void delete(WorkspaceModuleDeleteDto dto) {
         WorkspaceModuleEntity entity = workspaceModuleRepository.findById(dto.id())
                 .orElseThrow(() -> new RuntimeException("Vínculo entre workspace e módulo não encontrado"));
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
         workspaceModuleRepository.delete(entity);
     }
 
@@ -93,6 +95,7 @@ public class WorkspaceModuleServiceImpl implements WorkspaceModuleService {
     public WorkspaceModuleGetDto update(WorkspaceModuleUpdateDto dto) {
         WorkspaceModuleEntity entity = workspaceModuleRepository.findById(dto.id())
                 .orElseThrow(() -> new RuntimeException("Vínculo entre workspace e módulo não encontrado"));
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
         entity.setActive(dto.active());
         entity = workspaceModuleRepository.save(entity);
         return WorkspaceModuleGetDto.fromEntity(entity);

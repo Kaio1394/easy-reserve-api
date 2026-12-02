@@ -46,14 +46,17 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     @Transactional
     @Override
     public void delete(WorkspaceDeleteDto workspaceDeleteDto) {
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(workspaceDeleteDto.id());
         WorkspaceEntity wEntity = workspaceRepository.findById(workspaceDeleteDto.id())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
-        workspaceRepository.delete(wEntity);
+        wEntity.setActive(Boolean.FALSE);
+        workspaceRepository.save(wEntity);
     }
 
     @Transactional
     @Override
     public WorkspaceGetDto update(WorkspaceUpdateDto workspaceUpdateDto) {
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(workspaceUpdateDto.id());
         WorkspaceEntity wEntity = workspaceRepository.findById(workspaceUpdateDto.id())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
 

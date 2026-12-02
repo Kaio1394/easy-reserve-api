@@ -35,8 +35,10 @@ public class KeyServiceImpl implements KeyService {
     @Transactional
     @Override
     public KeyGetDto add(KeyCreateDto dto) {
-        EnvironmentEntity environment = environmentRepository.findById(dto.environmentId())
+        EnvironmentEntity environment = environmentRepository.findByIdWithWorkspace(dto.environmentId())
                 .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(environment.getWorkspace().getId());
 
         java.util.Optional<KeyEntity> existingKeyOpt = keyRepository.findByEnvironmentIdAndCode(dto.environmentId(), dto.code());
         if (existingKeyOpt.isPresent()) {
@@ -96,8 +98,10 @@ public class KeyServiceImpl implements KeyService {
     @Transactional
     @Override
     public void delete(KeyDeleteDto dto) {
-        KeyEntity entity = keyRepository.findById(dto.id())
+        KeyEntity entity = keyRepository.findByIdWithWorkspace(dto.id())
                 .orElseThrow(() -> new RuntimeException("Chave não encontrada"));
+
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getEnvironment().getWorkspace().getId());
 
         // Exclusão lógica (Soft Delete): desativa a chave sem corromper o histórico de auditoria
         entity.setActive(Boolean.FALSE);
@@ -108,8 +112,10 @@ public class KeyServiceImpl implements KeyService {
     @Transactional
     @Override
     public KeyGetDto update(KeyUpdateDto dto) {
-        KeyEntity entity = keyRepository.findById(dto.id())
+        KeyEntity entity = keyRepository.findByIdWithWorkspace(dto.id())
                 .orElseThrow(() -> new RuntimeException("Chave não encontrada"));
+
+        br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getEnvironment().getWorkspace().getId());
 
         if (dto.code() != null) {
             entity.setCode(dto.code());

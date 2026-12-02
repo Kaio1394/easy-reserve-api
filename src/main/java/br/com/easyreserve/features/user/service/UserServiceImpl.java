@@ -1,5 +1,6 @@
 package br.com.easyreserve.features.user.service;
 
+import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.exception.UserAlreadyExistWithEmailException;
 import br.com.easyreserve.exception.UserAlreadyExistsException;
 import br.com.easyreserve.common.security.SecurityUtils;
@@ -23,18 +24,23 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final WorkspaceRepository workspaceRepository;
     private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
 
     public UserServiceImpl(UserRepository userRepository,
                            WorkspaceRepository workspaceRepository,
-                           PasswordEncoder passwordEncoder) {
+                           PasswordEncoder passwordEncoder,
+                           EmailService emailService) {
         this.userRepository = userRepository;
         this.workspaceRepository = workspaceRepository;
         this.passwordEncoder = passwordEncoder;
+        this.emailService = emailService;
     }
 
     @Transactional
     @Override
     public UserGetDto add(UserCreateDto userCreateDto) {
+        SecurityUtils.assertSameWorkspace(userCreateDto.workspaceId());
+
         if (userRepository.findUserByUsername(userCreateDto.username()).isPresent()) {
             throw new UserAlreadyExistsException(userCreateDto.username());
         }
@@ -49,6 +55,16 @@ public class UserServiceImpl implements UserService {
         UserEntity uEntity = userCreateDto.toEntity(wEntity);
         uEntity.setPassword(passwordEncoder.encode(userCreateDto.password()));
         uEntity = userRepository.save(uEntity);
+
+        emailService.sendWelcomeEmail(
+                uEntity.getEmail(),
+                uEntity.getName(),
+                uEntity.getUsername(),
+                wEntity.getName(),
+                uEntity.getRole() != null ? uEntity.getRole().name() : "COMMON",
+                false
+        );
+
         return UserGetDto.fromEntity(uEntity);
     }
 
@@ -68,8 +84,9 @@ public class UserServiceImpl implements UserService {
     @Transactional
     @Override
     public void delete(UserDeleteDto userDeleteDto) {
-        UserEntity uEntity = userRepository.findById(userDeleteDto.id())
+        UserEntity uEntity = userRepository.findByIdWithWorkspace(userDeleteDto.id())
                 .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+        SecurityUtils.assertSameWorkspace(uEntity.getWorkspace().getId());
         // Soft Delete: desativa o usuário preservando histórico de auditoria
         uEntity.setActive(Boolean.FALSE);
         userRepository.save(uEntity);
@@ -80,6 +97,7 @@ public class UserServiceImpl implements UserService {
     public UserGetDto update(UserUpdateDto userUpdateDto) {
         UserEntity uEntity = userRepository.findByIdWithWorkspace(userUpdateDto.id())
                 .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+        SecurityUtils.assertSameWorkspace(uEntity.getWorkspace().getId());
 
         if (userUpdateDto.name() != null && !userUpdateDto.name().isBlank()) {
             uEntity.setName(userUpdateDto.name());

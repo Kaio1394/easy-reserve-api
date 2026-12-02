@@ -2,6 +2,7 @@ package br.com.easyreserve.features.environment_resources.dto;
 
 import br.com.easyreserve.features.environment.entity.EnvironmentEntity;
 import br.com.easyreserve.features.environment_resources.entity.EnvironmentResourceEntity;
+import br.com.easyreserve.features.environment_resources.entity.ResourceEntity;
 import br.com.easyreserve.features.workspace.entity.WorkspaceEntity;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -27,17 +28,12 @@ public record EnvironmentResourceCreateDto(
 
         Boolean operational
 ) {
-    public EnvironmentResourceEntity toEntity(WorkspaceEntity workspace, EnvironmentEntity environment) {
+    public EnvironmentResourceEntity toEntity(WorkspaceEntity workspace, EnvironmentEntity environment, ResourceEntity resource) {
         EnvironmentResourceEntity entity = new EnvironmentResourceEntity();
         entity.setWorkspace(workspace);
         entity.setEnvironment(environment);
-        entity.setName(this.name);
-        if (environment != null) {
-            entity.setQuantity(this.quantity != null ? this.quantity : Integer.valueOf(1));
-        } else {
-            entity.setQuantity(this.quantity);
-        }
-        entity.setWeight(this.weight != null ? this.weight : 1.0);
+        entity.setResource(resource);
+        entity.setQuantity(this.quantity != null ? this.quantity : Integer.valueOf(1));
         entity.setOperational(this.operational != null ? this.operational : Boolean.TRUE);
         return entity;
     }

@@ -10,12 +10,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface EnvironmentResourceRepository extends JpaRepository<EnvironmentResourceEntity, UUID> {
-    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace LEFT JOIN FETCH r.environment")
+    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.resource")
     List<EnvironmentResourceEntity> findAllWithDetails();
 
-    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace LEFT JOIN FETCH r.environment WHERE r.workspace.id = :workspaceId AND r.active = true")
+    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.resource WHERE r.workspace.id = :workspaceId AND r.active = true")
     List<EnvironmentResourceEntity> findByWorkspaceId(@Param("workspaceId") UUID workspaceId);
 
-    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace LEFT JOIN FETCH r.environment WHERE r.id = :id")
+    @Query("SELECT r FROM EnvironmentResourceEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.resource WHERE r.id = :id")
     Optional<EnvironmentResourceEntity> findByIdWithDetails(@Param("id") UUID id);
 }

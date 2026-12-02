@@ -1,5 +1,6 @@
 package br.com.easyreserve.features.environment.service;
 
+import br.com.easyreserve.common.security.SecurityUtils;
 import br.com.easyreserve.exception.EnvironmentAlreadyExistsException;
 import br.com.easyreserve.features.environment.dto.*;
 import br.com.easyreserve.features.environment.entity.EnvironmentEntity;
@@ -43,6 +44,8 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     @Transactional
     @Override
     public EnvironmentGetDto add(EnvironmentCreateDto dto) {
+        SecurityUtils.assertSameWorkspace(dto.workspaceId());
+
         WorkspaceEntity workspace = workspaceRepository.findById(dto.workspaceId())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
 
@@ -71,8 +74,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     @Transactional
     @Override
     public void delete(EnvironmentDeleteDto dto) {
-        EnvironmentEntity entity = environmentRepository.findById(dto.id())
+        EnvironmentEntity entity = environmentRepository.findByIdWithWorkspace(dto.id())
                 .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
         // Soft Delete: desativa o ambiente preservando integridade das reservas e histórico
         entity.setActive(Boolean.FALSE);
         environmentRepository.save(entity);
@@ -83,6 +87,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     public EnvironmentGetDto update(EnvironmentUpdateDto dto) {
         EnvironmentEntity entity = environmentRepository.findByIdWithWorkspace(dto.id())
                 .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
 
         if (dto.name() != null) {
             entity.setName(dto.name());
@@ -104,23 +109,22 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     @Transactional(readOnly = true)
     @Override
     public List<EnvironmentRecommendationItemDto> recommend(EnvironmentRecommendationRequestDto dto) {
+        SecurityUtils.assertSameWorkspace(dto.workspaceId());
+
         WorkspaceEntity workspace = workspaceRepository.findById(dto.workspaceId())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
 
-        List<EnvironmentEntity> envList = environmentRepository.findAllWithWorkspace()
-                .stream()
-                .filter(e -> e.getWorkspace().getId().equals(workspace.getId()) && Boolean.TRUE.equals(e.getActive()))
-                .toList();
+        List<EnvironmentEntity> envList = environmentRepository.findByWorkspaceId(workspace.getId());
 
-        List<EnvironmentResourceEntity> allResources = resourceRepository.findAll()
-                .stream()
-                .filter(r -> r.getWorkspace() != null
-                        && r.getWorkspace().getId().equals(workspace.getId())
-                        && Boolean.TRUE.equals(r.getActive()))
-                .toList();
+        List<EnvironmentResourceEntity> allResources = resourceRepository.findByWorkspaceId(workspace.getId());
 
-        // Mapa de pesos definidos pelo usuário diretamente no formulário do assistente
+        // Mapa de pesos: base do catálogo (tb_resources via FK) + sobrescritas opcionais enviadas pelo assistente
         Map<String, Double> userWeights = new HashMap<>();
+        allResources.forEach(r -> {
+            if (r.getName() != null) {
+                userWeights.putIfAbsent(r.getName().trim().toLowerCase(), r.getWeight());
+            }
+        });
         if (dto.resourceWeights() != null) {
             dto.resourceWeights().forEach((k, v) -> {
                 if (k != null && v != null) {
@@ -129,10 +133,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             });
         }
 
-        List<ReservationEntity> activeReservations = reservationRepository.findAllWithDetails()
+        List<ReservationEntity> activeReservations = reservationRepository.findByWorkspaceId(workspace.getId())
                 .stream()
-                .filter(r -> r.getWorkspace().getId().equals(workspace.getId())
-                        && r.getStatus() == ReservationStatus.ACTIVE
+                .filter(r -> r.getStatus() == ReservationStatus.ACTIVE
                         && Boolean.TRUE.equals(r.getActive()))
                 .toList();
 

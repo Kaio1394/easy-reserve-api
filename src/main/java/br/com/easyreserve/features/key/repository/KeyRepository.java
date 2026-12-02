@@ -10,6 +10,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface KeyRepository extends JpaRepository<KeyEntity, UUID> {
+    @Query("SELECT k FROM KeyEntity k JOIN FETCH k.environment e JOIN FETCH e.workspace w WHERE k.id = :id")
+    Optional<KeyEntity> findByIdWithWorkspace(@Param("id") UUID id);
+
     @Query("SELECT k FROM KeyEntity k WHERE k.environment.id = :environmentId AND LOWER(TRIM(k.code)) = LOWER(TRIM(:code))")
     Optional<KeyEntity> findByEnvironmentIdAndCode(
             @Param("environmentId") UUID environmentId,

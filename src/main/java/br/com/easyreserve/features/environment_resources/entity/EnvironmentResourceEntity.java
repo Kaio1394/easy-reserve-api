@@ -17,22 +17,28 @@ public class EnvironmentResourceEntity extends BaseEntity {
     @JoinColumn(name = "workspace_id", nullable = false)
     private WorkspaceEntity workspace;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "environment_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "environment_id", nullable = false)
     private EnvironmentEntity environment;
 
-    @Column(nullable = false)
-    private String name;
-
-    @Column
-    private Integer quantity;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "resource_id", nullable = false)
+    private ResourceEntity resource;
 
     @Column(nullable = false)
-    private Double weight = 1.0;
+    private Integer quantity = 1;
 
     @Column(nullable = false)
     private Boolean operational = true;
 
     @Column(nullable = false)
     private Boolean active = true;
+
+    public String getName() {
+        return resource != null ? resource.getName() : null;
+    }
+
+    public Double getWeight() {
+        return resource != null && resource.getWeight() != null ? resource.getWeight() : 1.0;
+    }
 }

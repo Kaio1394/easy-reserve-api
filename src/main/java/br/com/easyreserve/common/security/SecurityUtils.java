@@ -1,6 +1,8 @@
 package br.com.easyreserve.common.security;
 
 import br.com.easyreserve.features.user.entity.UserEntity;
+import br.com.easyreserve.features.user.enums.Role;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -20,10 +22,40 @@ public final class SecurityUtils {
         return Optional.empty();
     }
 
+    public static UserEntity requireCurrentUser() {
+        return getCurrentUser()
+                .orElseThrow(() -> new AccessDeniedException("Usuário não autenticado"));
+    }
+
     public static UUID getCurrentWorkspaceId() {
         return getCurrentUser()
                 .map(UserEntity::getWorkspace)
                 .map(w -> w.getId())
                 .orElse(null);
+    }
+
+    public static UUID requireCurrentWorkspaceId() {
+        UUID wsId = getCurrentWorkspaceId();
+        if (wsId == null) {
+            throw new AccessDeniedException("Workspace do usuário autenticado não identificado");
+        }
+        return wsId;
+    }
+
+    public static void assertSameWorkspace(UUID targetWorkspaceId) {
+        UUID currentWorkspaceId = getCurrentWorkspaceId();
+        if (currentWorkspaceId == null) {
+            return;
+        }
+        if (targetWorkspaceId == null || !currentWorkspaceId.equals(targetWorkspaceId)) {
+            throw new AccessDeniedException("Acesso negado: o recurso pertence a outra unidade (workspace)");
+        }
+    }
+
+    public static boolean isAdminOrOwner() {
+        return getCurrentUser()
+                .map(UserEntity::getRole)
+                .map(role -> role == Role.ADMIN || role == Role.OWNER)
+                .orElse(false);
     }
 }

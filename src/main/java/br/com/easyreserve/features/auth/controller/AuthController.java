@@ -1,9 +1,6 @@
 package br.com.easyreserve.features.auth.controller;
 
-import br.com.easyreserve.features.auth.dto.LoginRequestDto;
-import br.com.easyreserve.features.auth.dto.LoginResponseDto;
-import br.com.easyreserve.features.auth.dto.RegisterRequestDto;
-import br.com.easyreserve.features.auth.dto.RegisterResponseDto;
+import br.com.easyreserve.features.auth.dto.*;
 import br.com.easyreserve.features.auth.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -33,5 +30,15 @@ public class AuthController {
     public ResponseEntity<LoginResponseDto> login(@Valid @RequestBody LoginRequestDto request) {
         LoginResponseDto response = authService.login(request);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<AuthMessageResponseDto> forgotPassword(@Valid @RequestBody ForgotPasswordRequestDto request) {
+        return ResponseEntity.ok(authService.forgotPassword(request));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<AuthMessageResponseDto> resetPassword(@Valid @RequestBody ResetPasswordRequestDto request) {
+        return ResponseEntity.ok(authService.resetPassword(request));
     }
 }

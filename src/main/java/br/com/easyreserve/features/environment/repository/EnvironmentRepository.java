@@ -19,7 +19,7 @@ public interface EnvironmentRepository extends JpaRepository<EnvironmentEntity, 
     @Query("SELECT e FROM EnvironmentEntity e JOIN FETCH e.workspace WHERE e.id = :id")
     Optional<EnvironmentEntity> findByIdWithWorkspace(@Param("id") UUID id);
 
-    @Query("SELECT e FROM EnvironmentEntity e JOIN FETCH e.workspace WHERE e.workspace.id = :workspaceId AND e.name = :name")
+    @Query("SELECT e FROM EnvironmentEntity e JOIN FETCH e.workspace WHERE e.workspace.id = :workspaceId AND LOWER(TRIM(e.name)) = LOWER(TRIM(:name)) AND e.active = true")
     Optional<EnvironmentEntity> findByWorkspaceIdAndName(
             @Param("workspaceId") UUID workspaceId,
             @Param("name") String name

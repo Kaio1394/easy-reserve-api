@@ -19,9 +19,9 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @Query("SELECT u FROM UserEntity u JOIN FETCH u.workspace WHERE u.id = :id")
     Optional<UserEntity> findByIdWithWorkspace(@Param("id") UUID id);
 
-    @Query("SELECT u FROM UserEntity u JOIN FETCH u.workspace WHERE u.username = :username")
+    @Query("SELECT u FROM UserEntity u JOIN FETCH u.workspace WHERE u.username = :username AND u.active = true")
     Optional<UserEntity> findUserByUsername(@Param("username") String username);
 
-    @Query("SELECT u FROM UserEntity u JOIN FETCH u.workspace WHERE u.email = :email")
+    @Query("SELECT u FROM UserEntity u JOIN FETCH u.workspace WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(:email)) AND u.active = true")
     Optional<UserEntity> findUserByEmail(@Param("email") String email);
 }

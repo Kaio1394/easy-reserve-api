@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Easy Reserve API - Fluxo de Cadastro e Onboarding</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #0b0f19;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #e2e8f0;
+      padding: 40px;
+      min-width: 1200px;
+    }
+    .header {
+      margin-bottom: 25px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .header h1 {
+      font-size: 26px;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+    }
+    .header p {
+      font-size: 14px;
+      color: #94a3b8;
+      margin-top: 6px;
+    }
+    .badge-tag {
+      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      background: #1e293b;
+      color: #38bdf8;
+      border: 1px solid #334155;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .image-card {
+      background-color: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      margin-bottom: 30px;
+    }
+    .image-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .grid-info {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-top: 25px;
+    }
+    .card {
+      background: #151d30;
+      border: 1px solid #28354f;
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card h3 {
+      font-size: 15px;
+      color: #38bdf8;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card p, .card li {
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.6;
+    }
+    .card ul {
+      list-style-type: none;
+    }
+    .card li {
+      margin-bottom: 6px;
+      padding-left: 14px;
+      position: relative;
+    }
+    .card li::before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      color: #38bdf8;
+      font-weight: bold;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+    .badge-post { background: #0284c7; color: #fff; }
+    .badge-jwt { background: #059669; color: #fff; }
+    .badge-sec { background: #db2777; color: #fff; }
+    code {
+      font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #93c5fd;
+      background: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h1>📋 Easy Reserve - Fluxo de Cadastro &amp; Onboarding</h1>
+      <p>Representação visual da jornada de cadastro do Workspace, criação do usuário Proprietário (OWNER) e ativação de módulos.</p>
+    </div>
+    <div>
+      <span class="badge-tag">SaaS Multi-tenant</span>
+    </div>
+  </div>
+
+  <div class="image-card">
+    <img src="fluxo_cadastro.svg" alt="Diagrama Fluxo de Cadastro EasyReserve" />
+  </div>
+
+  <div class="grid-info">
+    <div class="card">
+      <h3><span class="badge badge-post">POST</span> 1. Endpoint Público</h3>
+      <p>Rota de auto-atendimento para novas instituições e empresas.</p>
+      <br>
+      <ul>
+        <li><code>POST /api/v1/auth/register</code></li>
+        <li>Não requer token prévio</li>
+        <li>Cria o <strong>Workspace</strong> e o usuário com role <code>OWNER</code></li>
+        <li>Valida duplicidade de slug, username e e-mail</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3><span class="badge badge-sec">BCRYPT</span> 2. Segurança e Multi-tenancy</h3>
+      <p>Regras estritas aplicadas durante a transação de persistência.</p>
+      <br>
+      <ul>
+        <li>Senhas armazenadas com salt &amp; hash <strong>BCrypt</strong></li>
+        <li>Transação atômica gerenciada por <code>@Transactional</code></li>
+        <li>Vínculo automático dos módulos ativos contratados</li>
+        <li>Isolamento de dados por <code>workspace_id</code></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3><span class="badge badge-jwt">JWT</span> 3. Login Automático</h3>
+      <p>Acesso imediato e transparente para a aplicação cliente.</p>
+      <br>
+      <ul>
+        <li>Gera e devolve o <strong>Token JWT</strong> assinado na resposta</li>
+        <li>Retorna dados do Workspace e do Usuário</li>
+        <li>Permite redirecionar direto para o Dashboard</li>
+        <li>Pronto para cadastrar salas, chaves e novos membros</li>
+      </ul>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -1,5 +1,7 @@
 package br.com.easyreserve.features.reservation.service;
 
+import br.com.easyreserve.common.mail.EmailService;
+import br.com.easyreserve.common.security.SecurityUtils;
 import br.com.easyreserve.features.environment.entity.EnvironmentEntity;
 import br.com.easyreserve.features.environment.repository.EnvironmentRepository;
 import br.com.easyreserve.features.key.entity.KeyEntity;
@@ -14,9 +16,11 @@ import br.com.easyreserve.features.reservation.repository.ReservationRepository;
 import br.com.easyreserve.features.reservation_history.enums.ReservationHistoryAction;
 import br.com.easyreserve.features.reservation_history.service.ReservationHistoryService;
 import br.com.easyreserve.features.user.entity.UserEntity;
+import br.com.easyreserve.features.user.enums.Role;
 import br.com.easyreserve.features.user.repository.UserRepository;
 import br.com.easyreserve.features.workspace.entity.WorkspaceEntity;
 import br.com.easyreserve.features.workspace.repository.WorkspaceRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -35,29 +39,39 @@ public class ReservationServiceImpl implements ReservationService {
     private final KeyRepository keyRepository;
     private final UserRepository userRepository;
     private final ReservationHistoryService reservationHistoryService;
+    private final EmailService emailService;
 
     public ReservationServiceImpl(ReservationRepository reservationRepository,
-                                  WorkspaceRepository workspaceRepository,
-                                  EnvironmentRepository environmentRepository,
-                                  KeyRepository keyRepository,
-                                  UserRepository userRepository,
-                                  ReservationHistoryService reservationHistoryService) {
+            WorkspaceRepository workspaceRepository,
+            EnvironmentRepository environmentRepository,
+            KeyRepository keyRepository,
+            UserRepository userRepository,
+            ReservationHistoryService reservationHistoryService,
+            EmailService emailService) {
         this.reservationRepository = reservationRepository;
         this.workspaceRepository = workspaceRepository;
         this.environmentRepository = environmentRepository;
         this.keyRepository = keyRepository;
         this.userRepository = userRepository;
         this.reservationHistoryService = reservationHistoryService;
+        this.emailService = emailService;
     }
 
     @Transactional
     @Override
     public ReservationGetDto add(ReservationCreateDto dto) {
+        SecurityUtils.assertSameWorkspace(dto.workspaceId());
+
         WorkspaceEntity workspace = workspaceRepository.findById(dto.workspaceId())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
 
-        EnvironmentEntity environment = environmentRepository.findById(dto.environmentId())
+        EnvironmentEntity environment = environmentRepository.findByIdWithWorkspace(dto.environmentId())
                 .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+
+        SecurityUtils.assertSameWorkspace(environment.getWorkspace().getId());
+        if (!environment.getWorkspace().getId().equals(workspace.getId())) {
+            throw new AccessDeniedException("O ambiente selecionado não pertence ao workspace informado");
+        }
 
         LocalDateTime newStart = dto.startTime() != null ? dto.startTime() : LocalDateTime.now();
         LocalDateTime newEnd = dto.endTime() != null ? dto.endTime() : newStart.plusHours(1);
@@ -68,8 +82,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
                 environment.getId(),
-                ReservationStatus.ACTIVE
-        );
+                ReservationStatus.ACTIVE);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
         for (ReservationEntity existing : activeEnvReservations) {
             if (hasTimeOverlap(newStart, newEnd, existing.getStartTime(), existing.getEndTime())) {
@@ -78,8 +91,7 @@ public class ReservationServiceImpl implements ReservationService {
                 throw new RuntimeException(
                         "O ambiente \"" + environment.getName() + "\" já está reservado neste horário ("
                                 + periodStr + ") por " + existing.getUser().getName()
-                                + ". Não é permitido reservar o mesmo ambiente no mesmo horário."
-                );
+                                + ". Não é permitido reservar o mesmo ambiente no mesmo horário.");
             }
         }
 
@@ -90,7 +102,8 @@ public class ReservationServiceImpl implements ReservationService {
             throw new RuntimeException("A chave selecionada não pertence ao ambiente informado");
         }
 
-        // Verifica se esta chave específica já está reservada para o mesmo horário solicitado
+        // Verifica se esta chave específica já está reservada para o mesmo horário
+        // solicitado
         for (ReservationEntity existing : activeEnvReservations) {
             if (existing.getKey() != null && existing.getKey().getId().equals(key.getId())
                     && hasTimeOverlap(newStart, newEnd, existing.getStartTime(), existing.getEndTime())) {
@@ -99,32 +112,38 @@ public class ReservationServiceImpl implements ReservationService {
                 throw new RuntimeException(
                         "A chave \"" + key.getCode() + "\" já está reservada neste horário ("
                                 + periodStr + ") por " + existing.getUser().getName()
-                                + ". Não é permitido reservar a mesma chave no mesmo horário."
-                );
+                                + ". Não é permitido reservar a mesma chave no mesmo horário.");
             }
         }
 
+        UserEntity currentAuthUser = SecurityUtils.getCurrentUser().orElse(null);
         UserEntity user;
-        if (dto.userId() != null) {
-            user = userRepository.findById(dto.userId())
-                    .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
-        } else {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof UserEntity authUser) {
-                user = authUser;
-            } else {
-                throw new RuntimeException("Usuário responsável pela reserva não identificado");
+        if (currentAuthUser != null && currentAuthUser.getRole() == Role.COMMON) {
+            if (dto.userId() != null && !dto.userId().equals(currentAuthUser.getId())) {
+                throw new AccessDeniedException("Usuários comuns só podem realizar reservas para si mesmos");
             }
+            user = userRepository.findByIdWithWorkspace(currentAuthUser.getId())
+                    .orElse(currentAuthUser);
+        } else if (dto.userId() != null) {
+            user = userRepository.findByIdWithWorkspace(dto.userId())
+                    .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+            SecurityUtils.assertSameWorkspace(user.getWorkspace().getId());
+        } else if (currentAuthUser != null) {
+            user = currentAuthUser;
+        } else {
+            throw new RuntimeException("Usuário responsável pela reserva não identificado");
         }
 
-        // A chave passa para o status EM USO (available = false) SOMENTE se a reserva está ocorrendo neste momento exato
+        // A chave passa para o status EM USO (available = false) SOMENTE se a reserva
+        // está ocorrendo neste momento exato
         LocalDateTime now = LocalDateTime.now();
         boolean isOngoingNow = !now.isBefore(newStart) && now.isBefore(newEnd);
         if (isOngoingNow) {
             key.setAvailable(Boolean.FALSE);
             keyRepository.save(key);
         } else {
-            // Se a reserva é para outro horário (ex: futuro), a chave só estará EM USO se houver outra reserva ocorrendo agora
+            // Se a reserva é para outro horário (ex: futuro), a chave só estará EM USO se
+            // houver outra reserva ocorrendo agora
             boolean otherOngoingNow = activeEnvReservations.stream()
                     .filter(r -> r.getKey() != null && r.getKey().getId().equals(key.getId()))
                     .anyMatch(r -> {
@@ -141,14 +160,25 @@ public class ReservationServiceImpl implements ReservationService {
 
         String historyNotes = isOngoingNow
                 ? "Reserva confirmada — chave " + key.getCode() + " retirada (EM USO no momento)"
-                : "Reserva agendada — chave " + key.getCode() + " permanece DISPONÍVEL na portaria até o horário agendado";
+                : "Reserva agendada — chave " + key.getCode()
+                        + " permanece DISPONÍVEL na portaria até o horário agendado";
 
         reservationHistoryService.recordHistory(
                 entity,
                 ReservationHistoryAction.CREATED,
                 historyNotes,
-                false
-        );
+                false);
+
+        emailService.sendReservationConfirmation(
+                user.getEmail(),
+                user.getName(),
+                workspace.getName(),
+                environment.getName(),
+                key.getCode(),
+                entity.getStartTime(),
+                entity.getEndTime(),
+                entity.getPurpose(),
+                isOngoingNow);
 
         return ReservationGetDto.fromEntity(entity);
     }
@@ -172,6 +202,9 @@ public class ReservationServiceImpl implements ReservationService {
         ReservationEntity entity = reservationRepository.findByIdWithDetails(dto.id())
                 .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
 
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+        assertCanManageReservation(entity);
+
         if (dto.purpose() != null) {
             entity.setPurpose(dto.purpose());
         }
@@ -184,6 +217,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         ReservationHistoryAction historyAction = ReservationHistoryAction.UPDATED;
         String historyNotes = "Dados da reserva atualizados";
+        boolean sendCancellationEmail = false;
 
         if (dto.status() != null && dto.status() != entity.getStatus()) {
             entity.setStatus(dto.status());
@@ -200,23 +234,23 @@ public class ReservationServiceImpl implements ReservationService {
                 } else {
                     historyAction = ReservationHistoryAction.CANCELLED;
                     historyNotes = "Reserva cancelada — chave " + key.getCode() + " liberada";
+                    sendCancellationEmail = true;
                 }
             } else if (dto.status() == ReservationStatus.ACTIVE) {
                 LocalDateTime checkStart = entity.getStartTime() != null ? entity.getStartTime() : LocalDateTime.now();
                 LocalDateTime checkEnd = entity.getEndTime() != null ? entity.getEndTime() : checkStart.plusHours(1);
                 List<ReservationEntity> otherActiveEnvReservations = reservationRepository.findActiveByEnvironmentId(
                         entity.getEnvironment().getId(),
-                        ReservationStatus.ACTIVE
-                ).stream().filter(r -> !r.getId().equals(dto.id())).toList();
+                        ReservationStatus.ACTIVE).stream().filter(r -> !r.getId().equals(dto.id())).toList();
                 DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
                 for (ReservationEntity existing : otherActiveEnvReservations) {
                     if (hasTimeOverlap(checkStart, checkEnd, existing.getStartTime(), existing.getEndTime())) {
                         String periodStr = existing.getStartTime().format(fmt) + " às " +
                                 (existing.getEndTime() != null ? existing.getEndTime().format(fmt) : "em aberto");
                         throw new RuntimeException(
-                                "O ambiente \"" + entity.getEnvironment().getName() + "\" já está reservado neste horário ("
-                                        + periodStr + ") por " + existing.getUser().getName() + "."
-                        );
+                                "O ambiente \"" + entity.getEnvironment().getName()
+                                        + "\" já está reservado neste horário ("
+                                        + periodStr + ") por " + existing.getUser().getName() + ".");
                     }
                 }
                 syncKeyAvailabilityAtNow(key, null);
@@ -233,6 +267,18 @@ public class ReservationServiceImpl implements ReservationService {
 
         reservationHistoryService.recordHistory(entity, historyAction, historyNotes, false);
 
+        if (sendCancellationEmail && entity.getUser() != null) {
+            emailService.sendReservationCancellation(
+                    entity.getUser().getEmail(),
+                    entity.getUser().getName(),
+                    entity.getWorkspace() != null ? entity.getWorkspace().getName() : null,
+                    entity.getEnvironment() != null ? entity.getEnvironment().getName() : null,
+                    entity.getKey() != null ? entity.getKey().getCode() : null,
+                    entity.getStartTime(),
+                    entity.getEndTime(),
+                    entity.getPurpose());
+        }
+
         return ReservationGetDto.fromEntity(entity);
     }
 
@@ -242,29 +288,63 @@ public class ReservationServiceImpl implements ReservationService {
         ReservationEntity entity = reservationRepository.findByIdWithDetails(dto.id())
                 .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
 
-        // Se a reserva estava ativa ao ser excluída, recalcula a disponibilidade da chave para o momento atual
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+        assertCanManageReservation(entity);
+
+        boolean wasActive = entity.getStatus() == ReservationStatus.ACTIVE;
+        String userEmail = entity.getUser() != null ? entity.getUser().getEmail() : null;
+        String userName = entity.getUser() != null ? entity.getUser().getName() : null;
+        String workspaceName = entity.getWorkspace() != null ? entity.getWorkspace().getName() : null;
+        String environmentName = entity.getEnvironment() != null ? entity.getEnvironment().getName() : null;
+        String keyCode = entity.getKey() != null ? entity.getKey().getCode() : "";
+        LocalDateTime startTime = entity.getStartTime();
+        LocalDateTime endTime = entity.getEndTime();
+        String purpose = entity.getPurpose();
+
+        // Se a reserva estava ativa ao ser excluída, recalcula a disponibilidade da
+        // chave para o momento atual
         if (entity.getKey() != null) {
             syncKeyAvailabilityAtNow(entity.getKey(), dto.id());
         }
 
-        String keyCode = entity.getKey() != null ? entity.getKey().getCode() : "";
         reservationHistoryService.recordHistory(
                 entity,
                 ReservationHistoryAction.DELETED,
                 "Reserva excluída — chave " + keyCode + " liberada",
-                true
-        );
+                true);
 
         reservationRepository.delete(entity);
+
+        if (wasActive && userEmail != null && !userEmail.isBlank()) {
+            emailService.sendReservationCancellation(
+                    userEmail,
+                    userName,
+                    workspaceName,
+                    environmentName,
+                    keyCode,
+                    startTime,
+                    endTime,
+                    purpose);
+        }
+    }
+
+    private void assertCanManageReservation(ReservationEntity reservation) {
+        UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
+        if (current != null && current.getRole() == Role.COMMON) {
+            if (reservation.getUser() == null || !reservation.getUser().getId().equals(current.getId())) {
+                throw new AccessDeniedException(
+                        "Você só tem permissão para alterar ou cancelar suas próprias reservas");
+            }
+        }
     }
 
     private void syncKeyAvailabilityAtNow(KeyEntity key, java.util.UUID ignoreReservationId) {
-        if (key == null || key.getId() == null) return;
+        if (key == null || key.getId() == null)
+            return;
         LocalDateTime now = LocalDateTime.now();
         List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
                 key.getEnvironment().getId(),
-                ReservationStatus.ACTIVE
-        );
+                ReservationStatus.ACTIVE);
         boolean inUseNow = activeEnvReservations.stream()
                 .filter(r -> (ignoreReservationId == null || !r.getId().equals(ignoreReservationId))
                         && r.getKey() != null
@@ -282,8 +362,7 @@ public class ReservationServiceImpl implements ReservationService {
             LocalDateTime start1,
             LocalDateTime end1,
             LocalDateTime start2,
-            LocalDateTime end2
-    ) {
+            LocalDateTime end2) {
         LocalDateTime effectiveStart1 = start1 != null ? start1 : LocalDateTime.now();
         LocalDateTime effectiveEnd1 = end1 != null ? end1 : effectiveStart1.plusHours(1);
         LocalDateTime effectiveStart2 = start2 != null ? start2 : LocalDateTime.now();

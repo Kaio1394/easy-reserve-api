@@ -1,13 +1,13 @@
 package br.com.easyreserve.features.auth.service;
 
+import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.common.security.JwtService;
 import br.com.easyreserve.exception.UserAlreadyExistWithEmailException;
 import br.com.easyreserve.exception.UserAlreadyExistsException;
 import br.com.easyreserve.exception.WorkspaceAlreadyExistsException;
-import br.com.easyreserve.features.auth.dto.LoginRequestDto;
-import br.com.easyreserve.features.auth.dto.LoginResponseDto;
-import br.com.easyreserve.features.auth.dto.RegisterRequestDto;
-import br.com.easyreserve.features.auth.dto.RegisterResponseDto;
+import br.com.easyreserve.features.auth.dto.*;
+import br.com.easyreserve.features.auth.entity.PasswordResetTokenEntity;
+import br.com.easyreserve.features.auth.repository.PasswordResetTokenRepository;
 import br.com.easyreserve.features.module.entity.ModuleEntity;
 import br.com.easyreserve.features.module.repository.ModuleRepository;
 import br.com.easyreserve.features.user.dto.UserGetDto;
@@ -24,7 +24,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -35,19 +39,25 @@ public class AuthServiceImpl implements AuthService {
     private final WorkspaceModuleRepository workspaceModuleRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailService emailService;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
 
     public AuthServiceImpl(WorkspaceRepository workspaceRepository,
                            UserRepository userRepository,
                            ModuleRepository moduleRepository,
                            WorkspaceModuleRepository workspaceModuleRepository,
                            PasswordEncoder passwordEncoder,
-                           JwtService jwtService) {
+                           JwtService jwtService,
+                           EmailService emailService,
+                           PasswordResetTokenRepository passwordResetTokenRepository) {
         this.workspaceRepository = workspaceRepository;
         this.userRepository = userRepository;
         this.moduleRepository = moduleRepository;
         this.workspaceModuleRepository = workspaceModuleRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.emailService = emailService;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
     }
 
     @Transactional
@@ -104,6 +114,15 @@ public class AuthServiceImpl implements AuthService {
 
         String token = jwtService.generate(user);
 
+        emailService.sendWelcomeEmail(
+                user.getEmail(),
+                user.getName(),
+                user.getUsername(),
+                workspace.getName(),
+                user.getRole().name(),
+                true
+        );
+
         return new RegisterResponseDto(
                 WorkspaceGetDto.fromEntity(workspace),
                 UserGetDto.fromEntity(user),
@@ -135,5 +154,66 @@ public class AuthServiceImpl implements AuthService {
                 token,
                 jwtService.getExpiration()
         );
+    }
+
+    @Transactional
+    @Override
+    public AuthMessageResponseDto forgotPassword(ForgotPasswordRequestDto request) {
+        String identifier = request.login().trim();
+        Optional<UserEntity> userOpt = userRepository.findUserByUsername(identifier)
+                .or(() -> userRepository.findUserByEmail(identifier));
+
+        if (userOpt.isPresent()) {
+            UserEntity user = userOpt.get();
+            if (Boolean.TRUE.equals(user.getActive())
+                    && user.getWorkspace() != null
+                    && Boolean.TRUE.equals(user.getWorkspace().getActive())
+                    && user.getEmail() != null
+                    && !user.getEmail().isBlank()) {
+                passwordResetTokenRepository.invalidateAllUnusedForUser(user.getId());
+
+                byte[] randomBytes = new byte[32];
+                new SecureRandom().nextBytes(randomBytes);
+                String token = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+
+                PasswordResetTokenEntity resetToken = new PasswordResetTokenEntity();
+                resetToken.setUser(user);
+                resetToken.setToken(token);
+                resetToken.setExpiresAt(LocalDateTime.now().plusMinutes(30));
+                resetToken.setUsed(Boolean.FALSE);
+                passwordResetTokenRepository.save(resetToken);
+
+                emailService.sendPasswordResetEmail(user.getEmail(), user.getName(), token);
+            }
+        }
+
+        // Resposta genérica para não expor quais usuários/e-mails existem na base
+        return new AuthMessageResponseDto(
+                "Se o usuário ou e-mail informado estiver cadastrado, você receberá um link de redefinição de senha em instantes."
+        );
+    }
+
+    @Transactional
+    @Override
+    public AuthMessageResponseDto resetPassword(ResetPasswordRequestDto request) {
+        PasswordResetTokenEntity resetToken = passwordResetTokenRepository.findByTokenWithUser(request.token().trim())
+                .orElseThrow(() -> new RuntimeException("Link de redefinição inválido ou expirado."));
+
+        if (Boolean.TRUE.equals(resetToken.getUsed()) || resetToken.getExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new RuntimeException("Este link de redefinição já foi utilizado ou expirou. Solicite um novo.");
+        }
+
+        UserEntity user = resetToken.getUser();
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            throw new RuntimeException("Usuário inativo. Entre em contato com o administrador.");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+
+        resetToken.setUsed(Boolean.TRUE);
+        passwordResetTokenRepository.save(resetToken);
+
+        return new AuthMessageResponseDto("Senha redefinida com sucesso! Você já pode fazer login com a nova senha.");
     }
 }
