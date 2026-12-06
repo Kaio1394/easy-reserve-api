@@ -1,5 +1,6 @@
 package br.com.easyreserve.features.admin.service;
 
+import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.features.admin.dto.AdminOverviewDto;
 import br.com.easyreserve.features.admin.dto.AdminWorkspaceSummaryDto;
 import br.com.easyreserve.features.bug_report.dto.BugReportGetDto;
@@ -45,6 +46,7 @@ public class AdminServiceImpl implements AdminService {
     private final ReservationRepository reservationRepository;
     private final BugReportRepository bugReportRepository;
     private final BugReportService bugReportService;
+    private final EmailService emailService;
 
     public AdminServiceImpl(WorkspaceRepository workspaceRepository,
                             UserRepository userRepository,
@@ -53,7 +55,8 @@ public class AdminServiceImpl implements AdminService {
                             ResourceRepository resourceRepository,
                             ReservationRepository reservationRepository,
                             BugReportRepository bugReportRepository,
-                            BugReportService bugReportService) {
+                            BugReportService bugReportService,
+                            EmailService emailService) {
         this.workspaceRepository = workspaceRepository;
         this.userRepository = userRepository;
         this.environmentRepository = environmentRepository;
@@ -62,6 +65,7 @@ public class AdminServiceImpl implements AdminService {
         this.reservationRepository = reservationRepository;
         this.bugReportRepository = bugReportRepository;
         this.bugReportService = bugReportService;
+        this.emailService = emailService;
     }
 
     @Transactional(readOnly = true)
@@ -247,6 +251,25 @@ public class AdminServiceImpl implements AdminService {
     @Override
     public BugReportGetDto updateBugReport(UUID bugId, BugReportUpdateDto dto) {
         return bugReportService.update(bugId, dto);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public void resendBugReportEmail(UUID bugId) {
+        BugReportEntity entity = bugReportRepository.findByIdWithDetails(bugId)
+                .orElseThrow(() -> new RuntimeException("Reporte de bug não encontrado"));
+        emailService.sendBugReportEmail(
+                entity.getId(),
+                entity.getUser() != null ? entity.getUser().getName() : null,
+                entity.getUser() != null ? entity.getUser().getEmail() : null,
+                entity.getWorkspace() != null ? entity.getWorkspace().getName() : null,
+                entity.getWorkspace() != null ? entity.getWorkspace().getSlug() : null,
+                entity.getTitle(),
+                entity.getCategory(),
+                entity.getSeverity(),
+                entity.getDescription(),
+                entity.getPageUrl()
+        );
     }
 
     private AdminWorkspaceSummaryDto buildWorkspaceSummary(

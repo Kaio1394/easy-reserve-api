@@ -495,10 +495,11 @@ public class EmailServiceImpl implements EmailService {
         };
 
         String nowFormatted = LocalDateTime.now().format(DATE_TIME_FORMATTER);
+        String routeDisplay = extractRoutePath(pageUrl);
         String contentHtml = """
                 <div style="margin:0 0 18px;">
                     <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:%s;color:%s;border:1px solid %s;font-size:11px;font-weight:700;letter-spacing:0.5px;">
-                        NOVO REPORTE DE BUG • GRAVIDADE %s
+                        NOVO CHAMADO DE SUPORTE • GRAVIDADE %s
                     </span>
                 </div>
                 <p style="margin:0 0 12px;font-size:16px;font-weight:700;color:#003366;">%s</p>
@@ -513,15 +514,15 @@ public class EmailServiceImpl implements EmailService {
                     </tr>
                     <tr style="background-color:#f8fafc;">
                         <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Usuário Reportante</td>
-                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s &lt;%s&gt;</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s (%s)</td>
                     </tr>
                     <tr>
                         <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Categoria</td>
                         <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
                     </tr>
                     <tr style="background-color:#f8fafc;">
-                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Página / URL</td>
-                        <td style="padding:9px 14px;font-family:monospace;font-size:11px;word-break:break-all;border-bottom:1px solid #e2e8f0;">%s</td>
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Tela / Rota</td>
+                        <td style="padding:9px 14px;font-family:monospace;font-size:12px;border-bottom:1px solid #e2e8f0;">%s</td>
                     </tr>
                     <tr>
                         <td style="padding:9px 14px;font-weight:700;color:#003366;">Data / Hora</td>
@@ -544,30 +545,71 @@ public class EmailServiceImpl implements EmailService {
                 escapeHtml(reporterName != null ? reporterName : "Usuário"),
                 escapeHtml(reporterEmail != null ? reporterEmail : "não informado"),
                 escapeHtml(catLabel),
-                escapeHtml(pageUrl != null && !pageUrl.isBlank() ? pageUrl : "Não informada"),
+                escapeHtml(routeDisplay),
                 escapeHtml(nowFormatted),
                 escapeHtml(description)
         );
 
-        String html = wrapBaseLayout("Central de Suporte e Bugs — LKSystem", contentHtml);
+        String plainText = """
+                Reserva Fácil — Novo Chamado de Suporte
+
+                Título: %s
+                Protocolo: %s
+                Gravidade: %s
+                Categoria: %s
+                Unidade / Workspace: %s (%s)
+                Usuário Reportante: %s (%s)
+                Tela / Rota: %s
+                Data / Hora: %s
+
+                Descrição:
+                %s
+                """.formatted(
+                title != null ? title : "—",
+                bugId != null ? bugId.toString() : "—",
+                sevLabel,
+                catLabel,
+                workspaceName != null ? workspaceName : "—",
+                workspaceSlug != null ? workspaceSlug : "—",
+                reporterName != null ? reporterName : "Usuário",
+                reporterEmail != null ? reporterEmail : "não informado",
+                routeDisplay,
+                nowFormatted,
+                description != null ? description : ""
+        );
+
+        String html = wrapBaseLayout("Central de Suporte — LKSystem", contentHtml);
 
         try {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
 
-            helper.setFrom(targetEmail, "Reserva Fácil • Suporte");
+            helper.setFrom(targetEmail, "Reserva Fácil");
             helper.setTo(targetEmail);
-            if (reporterEmail != null && !reporterEmail.isBlank()) {
-                helper.setReplyTo(reporterEmail.trim());
-            }
-            helper.setSubject("[BUG - " + sevLabel + "] " + title + " (" + (workspaceName != null ? workspaceName : "Reserva Fácil") + ")");
-            helper.setText(html, true);
+            helper.setSubject("Reserva Fácil — Chamado de Suporte (" + sevLabel + "): " + title);
+            helper.setText(plainText, html);
 
             mailSender.send(mimeMessage);
             log.info("E-mail de reporte de bug {} enviado com sucesso para {}.", bugId, targetEmail);
         } catch (Exception e) {
             log.error("Falha ao enviar e-mail de reporte de bug {} para {}: {}", bugId, targetEmail, e.getMessage(), e);
         }
+    }
+
+    private String extractRoutePath(String pageUrl) {
+        if (pageUrl == null || pageUrl.isBlank()) {
+            return "Não informada";
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(pageUrl.trim());
+            String path = uri.getPath();
+            if (path != null && !path.isBlank()) {
+                return uri.getQuery() != null ? path + "?" + uri.getQuery() : path;
+            }
+        } catch (Exception ignored) {
+            // fallback abaixo
+        }
+        return pageUrl.trim();
     }
 
     private void sendHtmlEmailWithOptionalIcs(

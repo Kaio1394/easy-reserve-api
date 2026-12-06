@@ -16,4 +16,5 @@ public interface AdminService {
     UserGetDto updateUserStatus(UUID userId, boolean active);
     List<BugReportGetDto> findAllBugReports();
     BugReportGetDto updateBugReport(UUID bugId, BugReportUpdateDto dto);
+    void resendBugReportEmail(UUID bugId);
 }

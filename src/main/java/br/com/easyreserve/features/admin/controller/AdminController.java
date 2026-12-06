@@ -62,4 +62,10 @@ public class AdminController {
     ) {
         return ResponseEntity.ok(adminService.updateBugReport(id, dto));
     }
+
+    @PostMapping("/bugs/{id}/resend-email")
+    public ResponseEntity<Void> resendBugEmail(@PathVariable UUID id) {
+        adminService.resendBugReportEmail(id);
+        return ResponseEntity.accepted().build();
+    }
 }
