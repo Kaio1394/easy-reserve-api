@@ -111,12 +111,14 @@ public class SecurityConfig {
                                 "/api/v1/keys/**"
                         ).hasAnyRole("ADMIN", "OWNER")
 
-                        // Reservas de Ambientes e Histórico de Reservas: permitido para COMMON, ADMIN e OWNER
+                        // Reservas de Ambientes, Histórico e Assistente Virtual (Chatbot): COMMON, ADMIN e OWNER
                         .requestMatchers(
                                 "/api/v1/reservations",
                                 "/api/v1/reservations/**",
                                 "/api/v1/reservation-histories",
-                                "/api/v1/reservation-histories/**"
+                                "/api/v1/reservation-histories/**",
+                                "/api/v1/chatbot",
+                                "/api/v1/chatbot/**"
                         )
                         .hasAnyRole("COMMON", "ADMIN", "OWNER")
 
