@@ -292,6 +292,104 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    @Override
+    public PublicEnvironmentTodayDto getPublicTodaySchedule(UUID environmentId) {
+        EnvironmentEntity env = environmentRepository.findByIdWithWorkspace(environmentId)
+                .filter(e -> Boolean.TRUE.equals(e.getActive())
+                        && e.getWorkspace() != null
+                        && Boolean.TRUE.equals(e.getWorkspace().getActive()))
+                .orElseThrow(() -> new RuntimeException("Ambiente não encontrado ou inativo"));
+
+        LocalDateTime now = LocalDateTime.now();
+        java.time.LocalDate today = now.toLocalDate();
+        java.time.format.DateTimeFormatter timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        java.time.format.DateTimeFormatter dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+        List<String> operationalResources = resourceRepository.findByWorkspaceId(env.getWorkspace().getId())
+                .stream()
+                .filter(r -> r.getEnvironment() != null
+                        && env.getId().equals(r.getEnvironment().getId())
+                        && Boolean.TRUE.equals(r.getOperational())
+                        && Boolean.TRUE.equals(r.getActive()))
+                .map(r -> r.getName() + " (" + (r.getQuantity() != null ? r.getQuantity() : 1) + "x)")
+                .toList();
+
+        List<ReservationEntity> todayReservationsRaw = reservationRepository.findByWorkspaceId(env.getWorkspace().getId())
+                .stream()
+                .filter(r -> r.getEnvironment() != null
+                        && env.getId().equals(r.getEnvironment().getId())
+                        && Boolean.TRUE.equals(r.getActive())
+                        && (r.getStatus() == ReservationStatus.ACTIVE || r.getStatus() == ReservationStatus.COMPLETED))
+                .filter(r -> {
+                    LocalDateTime s = r.getStartTime() != null ? r.getStartTime() : now;
+                    LocalDateTime e = r.getEndTime() != null ? r.getEndTime() : s.plusHours(1);
+                    return s.toLocalDate().equals(today) || e.toLocalDate().equals(today)
+                            || (!s.toLocalDate().isAfter(today) && !e.toLocalDate().isBefore(today));
+                })
+                .sorted(Comparator.comparing(r -> r.getStartTime() != null ? r.getStartTime() : now))
+                .toList();
+
+        boolean occupiedNow = false;
+        LocalDateTime occupiedUntil = null;
+        LocalDateTime nextStart = null;
+
+        List<PublicReservationSlotDto> slots = new ArrayList<>();
+        for (ReservationEntity rv : todayReservationsRaw) {
+            LocalDateTime start = rv.getStartTime() != null ? rv.getStartTime() : now;
+            LocalDateTime end = rv.getEndTime() != null ? rv.getEndTime() : start.plusHours(1);
+            boolean ongoing = rv.getStatus() == ReservationStatus.ACTIVE
+                    && !now.isBefore(start)
+                    && now.isBefore(end);
+            boolean finished = rv.getStatus() == ReservationStatus.COMPLETED || !now.isBefore(end);
+
+            if (ongoing) {
+                occupiedNow = true;
+                occupiedUntil = end;
+            } else if (!finished && rv.getStatus() == ReservationStatus.ACTIVE && start.isAfter(now)) {
+                if (nextStart == null || start.isBefore(nextStart)) {
+                    nextStart = start;
+                }
+            }
+
+            slots.add(new PublicReservationSlotDto(
+                    start.format(timeFmt),
+                    end.format(timeFmt),
+                    rv.getPurpose() != null && !rv.getPurpose().isBlank() ? rv.getPurpose() : "Reserva de ambiente",
+                    rv.getUser() != null ? rv.getUser().getName() : "Usuário",
+                    ongoing,
+                    finished
+            ));
+        }
+
+        String currentStatusLabel = occupiedNow ? "OCUPADA AGORA" : "LIVRE AGORA";
+        String nextStatusDetail;
+        if (occupiedNow) {
+            nextStatusDetail = occupiedUntil != null
+                    ? "Em uso até " + occupiedUntil.format(timeFmt)
+                    : "Em uso no momento";
+        } else if (nextStart != null) {
+            nextStatusDetail = "Próxima reserva hoje às " + nextStart.format(timeFmt);
+        } else {
+            nextStatusDetail = "Sem mais reservas agendadas para hoje";
+        }
+
+        return new PublicEnvironmentTodayDto(
+                env.getId(),
+                env.getName(),
+                env.getDescription(),
+                env.getCapacity(),
+                env.getWorkspace().getName(),
+                today.format(dateFmt),
+                now.format(timeFmt),
+                occupiedNow,
+                currentStatusLabel,
+                nextStatusDetail,
+                operationalResources,
+                slots
+        );
+    }
+
     private boolean hasTimeOverlap(LocalDateTime start1, LocalDateTime end1, LocalDateTime start2, LocalDateTime end2) {
         LocalDateTime effectiveStart1 = start1 != null ? start1 : LocalDateTime.now();
         LocalDateTime effectiveEnd1 = end1 != null ? end1 : effectiveStart1.plusHours(1);
