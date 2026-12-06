@@ -47,6 +47,9 @@ public class ReservationEntity extends BaseEntity {
     @Column(name = "status", nullable = false)
     private ReservationStatus status = ReservationStatus.ACTIVE;
 
+    @Column(name = "reminder_sent", nullable = false)
+    private Boolean reminderSent = false;
+
     @Column(nullable = false)
     private Boolean active = true;
 }

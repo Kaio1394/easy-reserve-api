@@ -1,5 +1,6 @@
 package br.com.easyreserve.features.reservation.scheduler;
 
+import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.features.key.entity.KeyEntity;
 import br.com.easyreserve.features.key.repository.KeyRepository;
 import br.com.easyreserve.features.reservation.entity.ReservationEntity;
@@ -24,31 +25,36 @@ public class ReservationStatusScheduler {
     private final ReservationRepository reservationRepository;
     private final KeyRepository keyRepository;
     private final ReservationHistoryService reservationHistoryService;
+    private final EmailService emailService;
 
     public ReservationStatusScheduler(ReservationRepository reservationRepository,
                                      KeyRepository keyRepository,
-                                     ReservationHistoryService reservationHistoryService) {
+                                     ReservationHistoryService reservationHistoryService,
+                                     EmailService emailService) {
         this.reservationRepository = reservationRepository;
         this.keyRepository = keyRepository;
         this.reservationHistoryService = reservationHistoryService;
+        this.emailService = emailService;
     }
 
     @Transactional
     @Scheduled(initialDelay = 10000, fixedRate = 60000)
     public void checkAndSyncReservationsAndKeys() {
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime reminderThreshold = now.plusMinutes(30);
 
-        // 1. Busca todas as reservas ativas
+        // 1. Busca todas as reservas
         List<ReservationEntity> allReservations = reservationRepository.findAllWithDetails();
 
-        // 2. Conclui automaticamente as reservas cujo horário limite já expirou
+        // 2. Conclui automaticamente reservas expiradas e dispara lembrete 30 min antes do início
         for (ReservationEntity resv : allReservations) {
-            if (Boolean.TRUE.equals(resv.getActive())
-                    && resv.getStatus() == ReservationStatus.ACTIVE
-                    && resv.getEndTime() != null
-                    && now.isAfter(resv.getEndTime())) {
+            if (!Boolean.TRUE.equals(resv.getActive()) || resv.getStatus() != ReservationStatus.ACTIVE) {
+                continue;
+            }
 
+            if (resv.getEndTime() != null && now.isAfter(resv.getEndTime())) {
                 resv.setStatus(ReservationStatus.COMPLETED);
+                resv.setReminderSent(Boolean.TRUE);
                 reservationRepository.save(resv);
 
                 String keyInfo = resv.getKey() != null ? " — chave " + resv.getKey().getCode() : "";
@@ -61,6 +67,31 @@ public class ReservationStatusScheduler {
 
                 log.info("Reserva {} encerrada automaticamente por término de horário ({})",
                         resv.getId(), resv.getEndTime());
+                continue;
+            }
+
+            // Envia lembrete automático quando faltarem 30 minutos ou menos para o início
+            if (!Boolean.TRUE.equals(resv.getReminderSent())
+                    && resv.getStartTime() != null
+                    && resv.getStartTime().isAfter(now)
+                    && !resv.getStartTime().isAfter(reminderThreshold)) {
+                resv.setReminderSent(Boolean.TRUE);
+                reservationRepository.save(resv);
+
+                if (resv.getUser() != null && resv.getUser().getEmail() != null && !resv.getUser().getEmail().isBlank()) {
+                    emailService.sendReservationReminder(
+                            resv.getUser().getEmail(),
+                            resv.getUser().getName(),
+                            resv.getWorkspace() != null ? resv.getWorkspace().getName() : null,
+                            resv.getEnvironment() != null ? resv.getEnvironment().getName() : null,
+                            resv.getKey() != null ? resv.getKey().getCode() : null,
+                            resv.getStartTime(),
+                            resv.getEndTime(),
+                            resv.getPurpose()
+                    );
+                    log.info("Lembrete de 30 min disparado para reserva {} ({})",
+                            resv.getId(), resv.getUser().getEmail());
+                }
             }
         }
 

@@ -1,10 +1,12 @@
 package br.com.easyreserve.common.mail;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 public interface EmailService {
 
     void sendReservationConfirmation(
+            UUID reservationId,
             String recipientEmail,
             String recipientName,
             String workspaceName,
@@ -17,6 +19,18 @@ public interface EmailService {
     );
 
     void sendReservationCancellation(
+            UUID reservationId,
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String purpose
+    );
+
+    void sendReservationReminder(
             String recipientEmail,
             String recipientName,
             String workspaceName,

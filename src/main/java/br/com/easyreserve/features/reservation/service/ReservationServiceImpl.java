@@ -156,6 +156,10 @@ public class ReservationServiceImpl implements ReservationService {
         }
 
         ReservationEntity entity = dto.toEntity(workspace, environment, key, user);
+        // Se a reserva começa agora ou em menos de 30 minutos, evita enviar lembrete duplicado logo após a confirmação
+        if (isOngoingNow || !newStart.isAfter(now.plusMinutes(30))) {
+            entity.setReminderSent(Boolean.TRUE);
+        }
         entity = reservationRepository.save(entity);
 
         String historyNotes = isOngoingNow
@@ -170,6 +174,7 @@ public class ReservationServiceImpl implements ReservationService {
                 false);
 
         emailService.sendReservationConfirmation(
+                entity.getId(),
                 user.getEmail(),
                 user.getName(),
                 workspace.getName(),
@@ -269,6 +274,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         if (sendCancellationEmail && entity.getUser() != null) {
             emailService.sendReservationCancellation(
+                    entity.getId(),
                     entity.getUser().getEmail(),
                     entity.getUser().getName(),
                     entity.getWorkspace() != null ? entity.getWorkspace().getName() : null,
@@ -292,6 +298,7 @@ public class ReservationServiceImpl implements ReservationService {
         assertCanManageReservation(entity);
 
         boolean wasActive = entity.getStatus() == ReservationStatus.ACTIVE;
+        java.util.UUID deletedId = entity.getId();
         String userEmail = entity.getUser() != null ? entity.getUser().getEmail() : null;
         String userName = entity.getUser() != null ? entity.getUser().getName() : null;
         String workspaceName = entity.getWorkspace() != null ? entity.getWorkspace().getName() : null;
@@ -317,6 +324,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         if (wasActive && userEmail != null && !userEmail.isBlank()) {
             emailService.sendReservationCancellation(
+                    deletedId,
                     userEmail,
                     userName,
                     workspaceName,

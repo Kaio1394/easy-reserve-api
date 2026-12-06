@@ -4,20 +4,27 @@ import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.UUID;
 
 @Service
 public class EmailServiceImpl implements EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailServiceImpl.class);
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
+    private static final DateTimeFormatter ICS_LOCAL_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss");
+    private static final DateTimeFormatter ICS_UTC_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'");
 
     private final JavaMailSender mailSender;
 
@@ -34,6 +41,7 @@ public class EmailServiceImpl implements EmailService {
     @Async
     @Override
     public void sendReservationConfirmation(
+            UUID reservationId,
             String recipientEmail,
             String recipientName,
             String workspaceName,
@@ -59,7 +67,7 @@ public class EmailServiceImpl implements EmailService {
                 </div>
                 <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
                 <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#334155;">
-                    Sua reserva foi registrada com sucesso no sistema. Confira os detalhes abaixo:
+                    Sua reserva foi registrada com sucesso no sistema. Confira os detalhes abaixo (o convite <strong>.ics</strong> segue em anexo para adicionar à sua agenda):
                 </p>
                 <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
                     <tr style="background-color:#f8fafc;">
@@ -105,19 +113,37 @@ public class EmailServiceImpl implements EmailService {
                 escapeHtml(statusText)
         );
 
+        String icsContent = buildIcsContent(
+                reservationId,
+                "REQUEST",
+                "CONFIRMED",
+                0,
+                workspaceName,
+                environmentName,
+                keyCode,
+                startTime,
+                endTime,
+                purpose,
+                recipientEmail,
+                recipientName
+        );
+
         String html = wrapBaseLayout("Confirmação de Agendamento de Ambiente", contentHtml);
-        sendHtmlEmail(
+        sendHtmlEmailWithOptionalIcs(
                 recipientEmail,
                 recipientName,
                 "Confirmação de Reserva — " + (environmentName != null ? environmentName : "Ambiente"),
                 html,
-                "confirmação de reserva"
+                "confirmação de reserva",
+                icsContent,
+                "REQUEST"
         );
     }
 
     @Async
     @Override
     public void sendReservationCancellation(
+            UUID reservationId,
             String recipientEmail,
             String recipientName,
             String workspaceName,
@@ -191,13 +217,107 @@ public class EmailServiceImpl implements EmailService {
                 escapeHtml(loginUrl)
         );
 
+        String icsContent = buildIcsContent(
+                reservationId,
+                "CANCEL",
+                "CANCELLED",
+                1,
+                workspaceName,
+                environmentName,
+                keyCode,
+                startTime,
+                endTime,
+                purpose,
+                recipientEmail,
+                recipientName
+        );
+
         String html = wrapBaseLayout("Cancelamento de Reserva de Ambiente", contentHtml);
-        sendHtmlEmail(
+        sendHtmlEmailWithOptionalIcs(
                 recipientEmail,
                 recipientName,
                 "Reserva Cancelada — " + (environmentName != null ? environmentName : "Ambiente"),
                 html,
-                "cancelamento de reserva"
+                "cancelamento de reserva",
+                icsContent,
+                "CANCEL"
+        );
+    }
+
+    @Async
+    @Override
+    public void sendReservationReminder(
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String purpose
+    ) {
+        String startFormatted = startTime != null ? startTime.format(DATE_TIME_FORMATTER) : "Em breve";
+        String endFormatted = endTime != null ? endTime.format(DATE_TIME_FORMATTER) : "Não informado";
+        String purposeText = (purpose != null && !purpose.isBlank()) ? escapeHtml(purpose.trim()) : "Não informada";
+
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#fffbeb;color:#b45309;border:1px solid #fde68a;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        LEMBRETE — INÍCIO EM BREVE
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
+                <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#334155;">
+                    Sua reserva está próxima de começar! Passe na portaria para retirar a chave vinculada:
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Ambiente</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#fffbeb;">
+                        <td style="padding:10px 14px;font-weight:700;color:#92400e;border-bottom:1px solid #e2e8f0;">Chave para Retirada</td>
+                        <td style="padding:10px 14px;font-family:monospace;font-weight:700;color:#b45309;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Início</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Término</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;">Finalidade</td>
+                        <td style="padding:10px 14px;">%s</td>
+                    </tr>
+                </table>
+                <p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
+                    Caso não vá mais utilizar o espaço, lembre-se de cancelar a reserva no sistema para liberar o horário a outros usuários.
+                </p>
+                """.formatted(
+                escapeHtml(recipientName != null ? recipientName : "Usuário"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(environmentName != null ? environmentName : "—"),
+                escapeHtml(keyCode != null ? keyCode : "—"),
+                escapeHtml(startFormatted),
+                escapeHtml(endFormatted),
+                purposeText
+        );
+
+        String html = wrapBaseLayout("Lembrete de Reserva de Ambiente", contentHtml);
+        sendHtmlEmailWithOptionalIcs(
+                recipientEmail,
+                recipientName,
+                "Lembrete: sua reserva em " + (environmentName != null ? environmentName : "Ambiente") + " começa em breve",
+                html,
+                "lembrete de reserva",
+                null,
+                null
         );
     }
 
@@ -271,12 +391,14 @@ public class EmailServiceImpl implements EmailService {
         );
 
         String html = wrapBaseLayout("Boas-vindas ao Sistema", contentHtml);
-        sendHtmlEmail(
+        sendHtmlEmailWithOptionalIcs(
                 recipientEmail,
                 recipientName,
                 "Bem-vindo(a) ao Reserva Fácil — Seu acesso está pronto!",
                 html,
-                "boas-vindas / cadastro"
+                "boas-vindas / cadastro",
+                null,
+                null
         );
     }
 
@@ -316,16 +438,26 @@ public class EmailServiceImpl implements EmailService {
         );
 
         String html = wrapBaseLayout("Recuperação de Acesso", contentHtml);
-        sendHtmlEmail(
+        sendHtmlEmailWithOptionalIcs(
                 recipientEmail,
                 recipientName,
                 "Redefinição de Senha — Reserva Fácil",
                 html,
-                "recuperação de senha"
+                "recuperação de senha",
+                null,
+                null
         );
     }
 
-    private void sendHtmlEmail(String recipientEmail, String recipientName, String subject, String htmlBody, String emailType) {
+    private void sendHtmlEmailWithOptionalIcs(
+            String recipientEmail,
+            String recipientName,
+            String subject,
+            String htmlBody,
+            String emailType,
+            String icsContent,
+            String icsMethod
+    ) {
         if (recipientEmail == null || recipientEmail.isBlank()) {
             log.warn("E-mail de {} não enviado: usuário '{}' não possui e-mail cadastrado.", emailType, recipientName);
             return;
@@ -340,11 +472,85 @@ public class EmailServiceImpl implements EmailService {
             helper.setSubject(subject);
             helper.setText(htmlBody, true);
 
+            if (icsContent != null && !icsContent.isBlank()) {
+                byte[] icsBytes = icsContent.getBytes(StandardCharsets.UTF_8);
+                String contentType = "text/calendar; charset=UTF-8; method=" + (icsMethod != null ? icsMethod : "REQUEST");
+                helper.addAttachment("reserva-facil.ics", new ByteArrayResource(icsBytes), contentType);
+            }
+
             mailSender.send(mimeMessage);
             log.info("E-mail de {} enviado com sucesso para {}.", emailType, recipientEmail);
         } catch (Exception e) {
             log.error("Falha ao enviar e-mail de {} para {}: {}", emailType, recipientEmail, e.getMessage(), e);
         }
+    }
+
+    private String buildIcsContent(
+            UUID reservationId,
+            String method,
+            String status,
+            int sequence,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String purpose,
+            String recipientEmail,
+            String recipientName
+    ) {
+        if (startTime == null) {
+            return null;
+        }
+        LocalDateTime effectiveEnd = endTime != null ? endTime : startTime.plusHours(1);
+        String uid = "reservation-" + (reservationId != null ? reservationId : UUID.randomUUID()) + "@easy-reserve.lksystem.tech";
+        String dtStamp = ZonedDateTime.now(ZoneId.of("UTC")).format(ICS_UTC_FORMATTER);
+        String dtStart = startTime.format(ICS_LOCAL_FORMATTER);
+        String dtEnd = effectiveEnd.format(ICS_LOCAL_FORMATTER);
+
+        String envLabel = escapeIcs(environmentName != null ? environmentName : "Ambiente");
+        String wsLabel = escapeIcs(workspaceName != null ? workspaceName : "Reserva Fácil");
+        String keyLabel = escapeIcs(keyCode != null ? keyCode : "—");
+        String purposeLabel = escapeIcs((purpose != null && !purpose.isBlank()) ? purpose.trim() : "Reserva de ambiente");
+        String organizer = supportSender != null ? supportSender : "suporte@lksystem.tech";
+        String attendeeLine = (recipientEmail != null && !recipientEmail.isBlank())
+                ? "ATTENDEE;CN=\"" + escapeIcs(recipientName != null ? recipientName : "Usuário")
+                  + "\";ROLE=REQ-PARTICIPANT:mailto:" + recipientEmail.trim() + "\r\n"
+                : "";
+
+        return "BEGIN:VCALENDAR\r\n"
+                + "PRODID:-//Reserva Facil//Agendamento de Ambientes//PT\r\n"
+                + "VERSION:2.0\r\n"
+                + "CALSCALE:GREGORIAN\r\n"
+                + "METHOD:" + method + "\r\n"
+                + "BEGIN:VTIMEZONE\r\n"
+                + "TZID:America/Sao_Paulo\r\n"
+                + "BEGIN:STANDARD\r\n"
+                + "DTSTART:19700101T000000\r\n"
+                + "TZOFFSETFROM:-0300\r\n"
+                + "TZOFFSETTO:-0300\r\n"
+                + "TZNAME:BRT\r\n"
+                + "END:STANDARD\r\n"
+                + "END:VTIMEZONE\r\n"
+                + "BEGIN:VEVENT\r\n"
+                + "UID:" + uid + "\r\n"
+                + "DTSTAMP:" + dtStamp + "\r\n"
+                + "DTSTART;TZID=America/Sao_Paulo:" + dtStart + "\r\n"
+                + "DTEND;TZID=America/Sao_Paulo:" + dtEnd + "\r\n"
+                + "SEQUENCE:" + sequence + "\r\n"
+                + "STATUS:" + status + "\r\n"
+                + "SUMMARY:Reserva: " + envLabel + "\r\n"
+                + "LOCATION:" + envLabel + " - " + wsLabel + "\r\n"
+                + "DESCRIPTION:Unidade: " + wsLabel + "\\nAmbiente: " + envLabel + "\\nChave: " + keyLabel + "\\nFinalidade: " + purposeLabel + "\r\n"
+                + "ORGANIZER;CN=\"Reserva Facil\":mailto:" + organizer + "\r\n"
+                + attendeeLine
+                + "BEGIN:VALARM\r\n"
+                + "TRIGGER:-PT30M\r\n"
+                + "ACTION:DISPLAY\r\n"
+                + "DESCRIPTION:Sua reserva em " + envLabel + " comeca em 30 minutos (Chave: " + keyLabel + ")\r\n"
+                + "END:VALARM\r\n"
+                + "END:VEVENT\r\n"
+                + "END:VCALENDAR\r\n";
     }
 
     private String wrapBaseLayout(String subtitle, String innerContentHtml) {
@@ -412,7 +618,17 @@ public class EmailServiceImpl implements EmailService {
         if (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
-        return base + "/reset-password?token=" + java.net.URLEncoder.encode(token, StandardCharsets.UTF_8);
+        return base + "/reset-password?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
+    }
+
+    private String escapeIcs(String value) {
+        if (value == null) return "";
+        return value
+                .replace("\\", "\\\\")
+                .replace(";", "\\;")
+                .replace(",", "\\,")
+                .replace("\r\n", "\\n")
+                .replace("\n", "\\n");
     }
 
     private String escapeHtml(String value) {
