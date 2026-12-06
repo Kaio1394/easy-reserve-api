@@ -449,6 +449,127 @@ public class EmailServiceImpl implements EmailService {
         );
     }
 
+    @Async
+    @Override
+    public void sendBugReportEmail(
+            UUID bugId,
+            String reporterName,
+            String reporterEmail,
+            String workspaceName,
+            String workspaceSlug,
+            String title,
+            String category,
+            String severity,
+            String description,
+            String pageUrl
+    ) {
+        String targetEmail = (supportSender != null && !supportSender.isBlank())
+                ? supportSender.trim()
+                : "suporte@lksystem.tech";
+
+        String sev = severity != null ? severity.toUpperCase() : "MEDIUM";
+        String sevBadgeBg = switch (sev) {
+            case "CRITICAL" -> "#fef2f2";
+            case "HIGH" -> "#fff7ed";
+            case "LOW" -> "#f0fdf4";
+            default -> "#fffbeb";
+        };
+        String sevBadgeColor = switch (sev) {
+            case "CRITICAL" -> "#b91c1c";
+            case "HIGH" -> "#c2410c";
+            case "LOW" -> "#15803d";
+            default -> "#b45309";
+        };
+        String sevLabel = switch (sev) {
+            case "CRITICAL" -> "CRÍTICA";
+            case "HIGH" -> "ALTA";
+            case "LOW" -> "BAIXA";
+            default -> "MÉDIA";
+        };
+        String catLabel = switch (category != null ? category.toUpperCase() : "BUG") {
+            case "UI" -> "Interface / Visual";
+            case "PERFORMANCE" -> "Lentidão / Performance";
+            case "SUGGESTION" -> "Sugestão de Melhoria";
+            case "OTHER" -> "Outro";
+            default -> "Erro / Bug";
+        };
+
+        String nowFormatted = LocalDateTime.now().format(DATE_TIME_FORMATTER);
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:%s;color:%s;border:1px solid %s;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        NOVO REPORTE DE BUG • GRAVIDADE %s
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:16px;font-weight:700;color:#003366;">%s</p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;margin-bottom:18px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;width:34%%;border-bottom:1px solid #e2e8f0;">Protocolo</td>
+                        <td style="padding:9px 14px;font-family:monospace;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s (<span style="font-family:monospace;">%s</span>)</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Usuário Reportante</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s &lt;%s&gt;</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Categoria</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Página / URL</td>
+                        <td style="padding:9px 14px;font-family:monospace;font-size:11px;word-break:break-all;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;">Data / Hora</td>
+                        <td style="padding:9px 14px;">%s</td>
+                    </tr>
+                </table>
+                <div style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:14px;">
+                    <div style="font-size:11px;font-weight:700;color:#003366;text-transform:uppercase;margin-bottom:6px;">Descrição do Problema</div>
+                    <div style="font-size:13px;line-height:1.6;color:#1e293b;white-space:pre-wrap;">%s</div>
+                </div>
+                """.formatted(
+                sevBadgeBg,
+                sevBadgeColor,
+                sevBadgeColor,
+                sevLabel,
+                escapeHtml(title),
+                bugId != null ? bugId.toString() : "—",
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(workspaceSlug != null ? workspaceSlug : "—"),
+                escapeHtml(reporterName != null ? reporterName : "Usuário"),
+                escapeHtml(reporterEmail != null ? reporterEmail : "não informado"),
+                escapeHtml(catLabel),
+                escapeHtml(pageUrl != null && !pageUrl.isBlank() ? pageUrl : "Não informada"),
+                escapeHtml(nowFormatted),
+                escapeHtml(description)
+        );
+
+        String html = wrapBaseLayout("Central de Suporte e Bugs — LKSystem", contentHtml);
+
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
+
+            helper.setFrom(targetEmail, "Reserva Fácil • Suporte");
+            helper.setTo(targetEmail);
+            if (reporterEmail != null && !reporterEmail.isBlank()) {
+                helper.setReplyTo(reporterEmail.trim());
+            }
+            helper.setSubject("[BUG - " + sevLabel + "] " + title + " (" + (workspaceName != null ? workspaceName : "Reserva Fácil") + ")");
+            helper.setText(html, true);
+
+            mailSender.send(mimeMessage);
+            log.info("E-mail de reporte de bug {} enviado com sucesso para {}.", bugId, targetEmail);
+        } catch (Exception e) {
+            log.error("Falha ao enviar e-mail de reporte de bug {} para {}: {}", bugId, targetEmail, e.getMessage(), e);
+        }
+    }
+
     private void sendHtmlEmailWithOptionalIcs(
             String recipientEmail,
             String recipientName,

@@ -69,7 +69,19 @@ public class SecurityConfig {
                                 "/api/v1/users/profile"
                         ).hasAnyRole("COMMON", "ADMIN", "OWNER")
 
-                        // Gerenciamento de Usuários, Workspaces e Módulos (POST, PUT, DELETE): exclusivo OWNER
+                        // Painel Global de Administração da Plataforma (exclusivo SUPER_ADMIN)
+                        .requestMatchers("/api/v1/admin/**")
+                        .hasRole("SUPER_ADMIN")
+
+                        // Reporte de Bugs: qualquer usuário autenticado pode enviar (POST)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bug-reports", "/api/v1/bug-reports/**")
+                        .hasAnyRole("COMMON", "ADMIN", "OWNER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/bug-reports/mine")
+                        .hasAnyRole("COMMON", "ADMIN", "OWNER", "SUPER_ADMIN")
+                        .requestMatchers("/api/v1/bug-reports", "/api/v1/bug-reports/**")
+                        .hasRole("SUPER_ADMIN")
+
+                        // Gerenciamento de Usuários, Workspaces e Módulos (POST, PUT, DELETE): exclusivo OWNER / SUPER_ADMIN
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/users/**",
                                 "/api/v1/workspaces/**",

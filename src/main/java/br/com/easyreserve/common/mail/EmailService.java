@@ -55,4 +55,17 @@ public interface EmailService {
             String recipientName,
             String resetToken
     );
+
+    void sendBugReportEmail(
+            UUID bugId,
+            String reporterName,
+            String reporterEmail,
+            String workspaceName,
+            String workspaceSlug,
+            String title,
+            String category,
+            String severity,
+            String description,
+            String pageUrl
+    );
 }

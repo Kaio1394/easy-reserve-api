@@ -1,0 +1,19 @@
+package br.com.easyreserve.features.admin.service;
+
+import br.com.easyreserve.features.admin.dto.AdminOverviewDto;
+import br.com.easyreserve.features.admin.dto.AdminWorkspaceSummaryDto;
+import br.com.easyreserve.features.bug_report.dto.BugReportGetDto;
+import br.com.easyreserve.features.bug_report.dto.BugReportUpdateDto;
+import br.com.easyreserve.features.user.dto.UserGetDto;
+
+import java.util.List;
+import java.util.UUID;
+
+public interface AdminService {
+    AdminOverviewDto getOverview();
+    List<UserGetDto> findAllUsers();
+    AdminWorkspaceSummaryDto updateWorkspaceStatus(UUID workspaceId, boolean active);
+    UserGetDto updateUserStatus(UUID userId, boolean active);
+    List<BugReportGetDto> findAllBugReports();
+    BugReportGetDto updateBugReport(UUID bugId, BugReportUpdateDto dto);
+}

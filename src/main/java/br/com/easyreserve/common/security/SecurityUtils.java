@@ -42,7 +42,17 @@ public final class SecurityUtils {
         return wsId;
     }
 
+    public static boolean isSuperAdmin() {
+        return getCurrentUser()
+                .map(UserEntity::getRole)
+                .map(role -> role == Role.SUPER_ADMIN)
+                .orElse(false);
+    }
+
     public static void assertSameWorkspace(UUID targetWorkspaceId) {
+        if (isSuperAdmin()) {
+            return;
+        }
         UUID currentWorkspaceId = getCurrentWorkspaceId();
         if (currentWorkspaceId == null) {
             return;
@@ -55,7 +65,7 @@ public final class SecurityUtils {
     public static boolean isAdminOrOwner() {
         return getCurrentUser()
                 .map(UserEntity::getRole)
-                .map(role -> role == Role.ADMIN || role == Role.OWNER)
+                .map(role -> role == Role.ADMIN || role == Role.OWNER || role == Role.SUPER_ADMIN)
                 .orElse(false);
     }
 }
