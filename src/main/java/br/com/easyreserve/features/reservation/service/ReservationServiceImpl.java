@@ -418,8 +418,30 @@ public class ReservationServiceImpl implements ReservationService {
 
         SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
         UserEntity operator = SecurityUtils.requireCurrentUser();
-        if (operator.getRole() != Role.PORTARIA && operator.getRole() != Role.ADMIN && operator.getRole() != Role.OWNER) {
-            throw new AccessDeniedException("Apenas a Portaria, Administradores ou Proprietário podem confirmar retirada de chave.");
+        boolean isCommonSelfPickup = operator.getRole() == Role.COMMON;
+        if (!isCommonSelfPickup
+                && operator.getRole() != Role.PORTARIA
+                && operator.getRole() != Role.ADMIN
+                && operator.getRole() != Role.OWNER) {
+            throw new AccessDeniedException("Você não tem permissão para confirmar retirada de chave.");
+        }
+
+        if (isCommonSelfPickup) {
+            if (entity.getUser() == null || !entity.getUser().getId().equals(operator.getId())) {
+                throw new AccessDeniedException("Você só pode retirar a chave das suas próprias reservas.");
+            }
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime start = entity.getStartTime() != null ? entity.getStartTime() : now;
+            LocalDateTime end = entity.getEndTime() != null ? entity.getEndTime() : start.plusHours(1);
+            if (now.isBefore(start.minusMinutes(30))) {
+                throw new RuntimeException(
+                        "A retirada da chave só é liberada a partir de 30 minutos antes do início da reserva ("
+                                + start.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")) + ")."
+                );
+            }
+            if (!now.isBefore(end)) {
+                throw new RuntimeException("O horário desta reserva já foi encerrado.");
+            }
         }
 
         environmentRepository.findByIdForUpdate(entity.getEnvironment().getId());
@@ -468,9 +490,11 @@ public class ReservationServiceImpl implements ReservationService {
         key.setAvailable(Boolean.FALSE);
         keyRepository.save(key);
 
-        String notes = "Retirada física confirmada na portaria — chave " + key.getCode()
-                + " entregue a " + (entity.getUser() != null ? entity.getUser().getName() : "usuário")
-                + " por " + managedOperator.getName();
+        String notes = isCommonSelfPickup
+                ? "Retirada de chave confirmada via QR Code pelo próprio usuário (" + managedOperator.getName() + ") — chave " + key.getCode()
+                : "Retirada física confirmada na portaria — chave " + key.getCode()
+                        + " entregue a " + (entity.getUser() != null ? entity.getUser().getName() : "usuário")
+                        + " por " + managedOperator.getName();
         reservationHistoryService.recordHistory(entity, ReservationHistoryAction.UPDATED, notes, false);
 
         boolean exposePin = operator.getRole() != Role.PORTARIA;
@@ -523,6 +547,7 @@ public class ReservationServiceImpl implements ReservationService {
         SecurityUtils.assertSameWorkspace(ws.getId());
 
         UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
+        boolean isCommon = current != null && current.getRole() == Role.COMMON;
         boolean exposePin = current == null || current.getRole() != Role.PORTARIA;
 
         List<ReservationEntity> activeForKey = reservationRepository.findActiveByKeyId(key.getId(), ReservationStatus.ACTIVE);
@@ -530,6 +555,7 @@ public class ReservationServiceImpl implements ReservationService {
         ReservationGetDto activeCustody = activeForKey.stream()
                 .filter(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
                         || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE)
+                .filter(r -> !isCommon || (r.getUser() != null && current.getId().equals(r.getUser().getId())))
                 .findFirst()
                 .map(r -> ReservationGetDto.fromEntity(r, exposePin))
                 .orElse(null);
@@ -537,6 +563,7 @@ public class ReservationServiceImpl implements ReservationService {
         List<ReservationGetDto> pendingPickup = activeForKey.stream()
                 .filter(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PENDING_PICKUP
                         || r.getKeyCustodyStatus() == KeyCustodyStatus.AUTOMATIC)
+                .filter(r -> !isCommon || (r.getUser() != null && current.getId().equals(r.getUser().getId())))
                 .sorted(Comparator.comparing(r -> r.getStartTime() != null ? r.getStartTime() : LocalDateTime.now()))
                 .map(r -> ReservationGetDto.fromEntity(r, exposePin))
                 .toList();

@@ -128,11 +128,13 @@ public class SecurityConfig {
                                 "/api/v1/keys/**"
                         ).hasAnyRole("ADMIN", "OWNER")
 
-                        // Balcão de Portaria (Retirada/Devolução de Chaves e Scan QR): PORTARIA, ADMIN e OWNER
-                        .requestMatchers(HttpMethod.POST,
-                                "/api/v1/reservations/*/pickup",
-                                "/api/v1/reservations/*/return"
-                        ).hasAnyRole("PORTARIA", "ADMIN", "OWNER")
+                        // Balcão de Portaria e Retirada via QR Code da Chave:
+                        // - Retirada (/pickup): COMMON (própria reserva no horário), PORTARIA, ADMIN e OWNER
+                        // - Devolução (/return): exclusivo PORTARIA, ADMIN e OWNER (garante conferência física)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/pickup")
+                        .hasAnyRole("COMMON", "PORTARIA", "ADMIN", "OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/return")
+                        .hasAnyRole("PORTARIA", "ADMIN", "OWNER")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/keys/*/scan",
                                 "/api/v1/reservations",
