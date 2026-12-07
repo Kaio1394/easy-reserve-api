@@ -65,55 +65,41 @@ public class ReservationServiceImpl implements ReservationService {
         WorkspaceEntity workspace = workspaceRepository.findById(dto.workspaceId())
                 .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
 
-        EnvironmentEntity environment = environmentRepository.findByIdWithWorkspace(dto.environmentId())
+        // Lock pessimista no ambiente para impedir reservas simultâneas sobrepostas (race condition)
+        EnvironmentEntity environment = environmentRepository.findByIdForUpdate(dto.environmentId())
                 .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+
+        if (!Boolean.TRUE.equals(environment.getActive())) {
+            throw new RuntimeException("O ambiente selecionado está inativo e não pode ser reservado");
+        }
 
         SecurityUtils.assertSameWorkspace(environment.getWorkspace().getId());
         if (!environment.getWorkspace().getId().equals(workspace.getId())) {
             throw new AccessDeniedException("O ambiente selecionado não pertence ao workspace informado");
         }
 
-        LocalDateTime newStart = dto.startTime() != null ? dto.startTime() : LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime newStart = dto.startTime() != null ? dto.startTime() : now;
         LocalDateTime newEnd = dto.endTime() != null ? dto.endTime() : newStart.plusHours(1);
 
-        if (dto.endTime() != null && !dto.endTime().isAfter(newStart)) {
+        if (!newEnd.isAfter(newStart)) {
             throw new RuntimeException("O horário de término deve ser posterior ao horário de início da reserva");
         }
 
         List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
                 environment.getId(),
                 ReservationStatus.ACTIVE);
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-        for (ReservationEntity existing : activeEnvReservations) {
-            if (hasTimeOverlap(newStart, newEnd, existing.getStartTime(), existing.getEndTime())) {
-                String periodStr = existing.getStartTime().format(fmt) + " às " +
-                        (existing.getEndTime() != null ? existing.getEndTime().format(fmt) : "em aberto");
-                throw new RuntimeException(
-                        "O ambiente \"" + environment.getName() + "\" já está reservado neste horário ("
-                                + periodStr + ") por " + existing.getUser().getName()
-                                + ". Não é permitido reservar o mesmo ambiente no mesmo horário.");
-            }
-        }
+        assertNoOverlap(environment.getName(), activeEnvReservations, newStart, newEnd, null);
 
         KeyEntity key = keyRepository.findById(dto.keyId())
                 .orElseThrow(() -> new RuntimeException("Chave não encontrada"));
 
-        if (!key.getEnvironment().getId().equals(environment.getId())) {
-            throw new RuntimeException("A chave selecionada não pertence ao ambiente informado");
+        if (!Boolean.TRUE.equals(key.getActive())) {
+            throw new RuntimeException("A chave selecionada está inativa e não pode ser utilizada em reservas");
         }
 
-        // Verifica se esta chave específica já está reservada para o mesmo horário
-        // solicitado
-        for (ReservationEntity existing : activeEnvReservations) {
-            if (existing.getKey() != null && existing.getKey().getId().equals(key.getId())
-                    && hasTimeOverlap(newStart, newEnd, existing.getStartTime(), existing.getEndTime())) {
-                String periodStr = existing.getStartTime().format(fmt) + " às " +
-                        (existing.getEndTime() != null ? existing.getEndTime().format(fmt) : "em aberto");
-                throw new RuntimeException(
-                        "A chave \"" + key.getCode() + "\" já está reservada neste horário ("
-                                + periodStr + ") por " + existing.getUser().getName()
-                                + ". Não é permitido reservar a mesma chave no mesmo horário.");
-            }
+        if (!key.getEnvironment().getId().equals(environment.getId())) {
+            throw new RuntimeException("A chave selecionada não pertence ao ambiente informado");
         }
 
         UserEntity currentAuthUser = SecurityUtils.getCurrentUser().orElse(null);
@@ -136,7 +122,6 @@ public class ReservationServiceImpl implements ReservationService {
 
         // A chave passa para o status EM USO (available = false) SOMENTE se a reserva
         // está ocorrendo neste momento exato
-        LocalDateTime now = LocalDateTime.now();
         boolean isOngoingNow = !now.isBefore(newStart) && now.isBefore(newEnd);
         if (isOngoingNow) {
             key.setAvailable(Boolean.FALSE);
@@ -156,6 +141,9 @@ public class ReservationServiceImpl implements ReservationService {
         }
 
         ReservationEntity entity = dto.toEntity(workspace, environment, key, user);
+        // Persiste explicitamente newStart e newEnd consistentes (evita endTime nulo e dupla leitura de LocalDateTime.now())
+        entity.setStartTime(newStart);
+        entity.setEndTime(newEnd);
         // Se a reserva começa agora ou em menos de 30 minutos, evita enviar lembrete duplicado logo após a confirmação
         if (isOngoingNow || !newStart.isAfter(now.plusMinutes(30))) {
             entity.setReminderSent(Boolean.TRUE);
@@ -210,6 +198,14 @@ public class ReservationServiceImpl implements ReservationService {
         SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
         assertCanManageReservation(entity);
 
+        // Lock pessimista no ambiente para evitar conflitos concorrentes em atualizações de horário/reativação
+        if (entity.getEnvironment() != null) {
+            environmentRepository.findByIdForUpdate(entity.getEnvironment().getId());
+        }
+
+        boolean scheduleChanged = dto.startTime() != null || dto.endTime() != null;
+        ReservationStatus previousStatus = entity.getStatus();
+
         if (dto.purpose() != null) {
             entity.setPurpose(dto.purpose());
         }
@@ -223,15 +219,16 @@ public class ReservationServiceImpl implements ReservationService {
         ReservationHistoryAction historyAction = ReservationHistoryAction.UPDATED;
         String historyNotes = "Dados da reserva atualizados";
         boolean sendCancellationEmail = false;
+        boolean statusChanged = dto.status() != null && dto.status() != previousStatus;
 
-        if (dto.status() != null && dto.status() != entity.getStatus()) {
+        KeyEntity key = entity.getKey();
+
+        if (statusChanged) {
             entity.setStatus(dto.status());
-            KeyEntity key = entity.getKey();
             if (dto.status() == ReservationStatus.COMPLETED || dto.status() == ReservationStatus.CANCELLED) {
                 if (entity.getEndTime() == null) {
                     entity.setEndTime(LocalDateTime.now());
                 }
-                syncKeyAvailabilityAtNow(key, dto.id());
 
                 if (dto.status() == ReservationStatus.COMPLETED) {
                     historyAction = ReservationHistoryAction.COMPLETED;
@@ -242,23 +239,12 @@ public class ReservationServiceImpl implements ReservationService {
                     sendCancellationEmail = true;
                 }
             } else if (dto.status() == ReservationStatus.ACTIVE) {
-                LocalDateTime checkStart = entity.getStartTime() != null ? entity.getStartTime() : LocalDateTime.now();
-                LocalDateTime checkEnd = entity.getEndTime() != null ? entity.getEndTime() : checkStart.plusHours(1);
-                List<ReservationEntity> otherActiveEnvReservations = reservationRepository.findActiveByEnvironmentId(
-                        entity.getEnvironment().getId(),
-                        ReservationStatus.ACTIVE).stream().filter(r -> !r.getId().equals(dto.id())).toList();
-                DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-                for (ReservationEntity existing : otherActiveEnvReservations) {
-                    if (hasTimeOverlap(checkStart, checkEnd, existing.getStartTime(), existing.getEndTime())) {
-                        String periodStr = existing.getStartTime().format(fmt) + " às " +
-                                (existing.getEndTime() != null ? existing.getEndTime().format(fmt) : "em aberto");
-                        throw new RuntimeException(
-                                "O ambiente \"" + entity.getEnvironment().getName()
-                                        + "\" já está reservado neste horário ("
-                                        + periodStr + ") por " + existing.getUser().getName() + ".");
-                    }
+                if (!Boolean.TRUE.equals(entity.getEnvironment().getActive())) {
+                    throw new RuntimeException("O ambiente vinculado está inativo e a reserva não pode ser reativada");
                 }
-                syncKeyAvailabilityAtNow(key, null);
+                if (key == null || !Boolean.TRUE.equals(key.getActive())) {
+                    throw new RuntimeException("A chave vinculada está inativa e a reserva não pode ser reativada");
+                }
                 historyAction = ReservationHistoryAction.UPDATED;
                 historyNotes = "Reserva reativada — chave " + key.getCode() + " verificada";
             }
@@ -268,7 +254,31 @@ public class ReservationServiceImpl implements ReservationService {
             entity.setActive(dto.active());
         }
 
+        // Sempre revalida horários e conflitos se a reserva estiver ACTIVE após as alterações
+        if (entity.getStatus() == ReservationStatus.ACTIVE && Boolean.TRUE.equals(entity.getActive())
+                && (scheduleChanged || statusChanged)) {
+            LocalDateTime checkStart = entity.getStartTime() != null ? entity.getStartTime() : LocalDateTime.now();
+            LocalDateTime checkEnd = entity.getEndTime() != null ? entity.getEndTime() : checkStart.plusHours(1);
+            if (!checkEnd.isAfter(checkStart)) {
+                throw new RuntimeException("O horário de término deve ser posterior ao horário de início da reserva");
+            }
+            entity.setStartTime(checkStart);
+            entity.setEndTime(checkEnd);
+
+            List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
+                    entity.getEnvironment().getId(),
+                    ReservationStatus.ACTIVE);
+            assertNoOverlap(entity.getEnvironment().getName(), activeEnvReservations, checkStart, checkEnd, entity.getId());
+        }
+
         entity = reservationRepository.save(entity);
+
+        if (key != null && (statusChanged || scheduleChanged || dto.active() != null)) {
+            java.util.UUID ignoreId = (entity.getStatus() != ReservationStatus.ACTIVE || !Boolean.TRUE.equals(entity.getActive()))
+                    ? entity.getId()
+                    : null;
+            syncKeyAvailabilityAtNow(key, ignoreId);
+        }
 
         reservationHistoryService.recordHistory(entity, historyAction, historyNotes, false);
 
@@ -364,6 +374,28 @@ public class ReservationServiceImpl implements ReservationService {
                 });
         key.setAvailable(!inUseNow);
         keyRepository.save(key);
+    }
+
+    private void assertNoOverlap(
+            String environmentName,
+            List<ReservationEntity> activeEnvReservations,
+            LocalDateTime candidateStart,
+            LocalDateTime candidateEnd,
+            java.util.UUID ignoreReservationId) {
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        for (ReservationEntity existing : activeEnvReservations) {
+            if (ignoreReservationId != null && ignoreReservationId.equals(existing.getId())) {
+                continue;
+            }
+            if (hasTimeOverlap(candidateStart, candidateEnd, existing.getStartTime(), existing.getEndTime())) {
+                String periodStr = existing.getStartTime().format(fmt) + " às " +
+                        (existing.getEndTime() != null ? existing.getEndTime().format(fmt) : "em aberto");
+                throw new RuntimeException(
+                        "O ambiente \"" + environmentName + "\" já está reservado neste horário ("
+                                + periodStr + ") por " + existing.getUser().getName()
+                                + ". Não é permitido reservar o mesmo ambiente no mesmo horário.");
+            }
+        }
     }
 
     private boolean hasTimeOverlap(

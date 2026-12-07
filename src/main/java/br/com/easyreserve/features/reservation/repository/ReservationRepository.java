@@ -22,4 +22,7 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
 
     @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.environment.id = :environmentId AND r.status = :status AND r.active = true")
     List<ReservationEntity> findActiveByEnvironmentId(@Param("environmentId") UUID environmentId, @Param("status") ReservationStatus status);
+
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.key.id = :keyId AND r.status = :status AND r.active = true")
+    List<ReservationEntity> findActiveByKeyId(@Param("keyId") UUID keyId, @Param("status") ReservationStatus status);
 }

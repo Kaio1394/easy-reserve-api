@@ -103,6 +103,25 @@ public class KeyServiceImpl implements KeyService {
 
         br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getEnvironment().getWorkspace().getId());
 
+        LocalDateTime now = LocalDateTime.now();
+        long activeLinkedReservations = reservationRepository
+                .findActiveByKeyId(entity.getId(), ReservationStatus.ACTIVE)
+                .stream()
+                .filter(r -> {
+                    LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
+                    LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
+                    return end.isAfter(now);
+                })
+                .count();
+
+        if (activeLinkedReservations > 0) {
+            throw new RuntimeException(
+                    "Não é possível excluir a chave \"" + entity.getCode()
+                            + "\" pois existem " + activeLinkedReservations
+                            + " reserva(s) ativa(s) vinculada(s) a ela. Cancele ou encerre as reservas antes de excluí-la."
+            );
+        }
+
         // Exclusão lógica (Soft Delete): desativa a chave sem corromper o histórico de auditoria
         entity.setActive(Boolean.FALSE);
         entity.setAvailable(Boolean.FALSE);
@@ -117,14 +136,27 @@ public class KeyServiceImpl implements KeyService {
 
         br.com.easyreserve.common.security.SecurityUtils.assertSameWorkspace(entity.getEnvironment().getWorkspace().getId());
 
-        if (dto.code() != null) {
-            entity.setCode(dto.code());
-        }
-        if (dto.available() != null) {
-            entity.setAvailable(dto.available());
+        if (dto.code() != null && !dto.code().isBlank()) {
+            entity.setCode(dto.code().trim());
         }
         if (dto.active() != null) {
             entity.setActive(dto.active());
+        }
+
+        // Disponibilidade é sempre sincronizada automaticamente com base nas reservas ativas no momento
+        if (Boolean.TRUE.equals(entity.getActive())) {
+            LocalDateTime now = LocalDateTime.now();
+            boolean inUseNow = reservationRepository
+                    .findActiveByKeyId(entity.getId(), ReservationStatus.ACTIVE)
+                    .stream()
+                    .anyMatch(r -> {
+                        LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
+                        LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
+                        return !now.isBefore(start) && now.isBefore(end);
+                    });
+            entity.setAvailable(!inUseNow);
+        } else {
+            entity.setAvailable(Boolean.FALSE);
         }
 
         entity = keyRepository.save(entity);

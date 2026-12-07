@@ -52,8 +52,15 @@ public class ReservationStatusScheduler {
                 continue;
             }
 
-            if (resv.getEndTime() != null && now.isAfter(resv.getEndTime())) {
+            LocalDateTime effectiveEnd = resv.getEndTime() != null
+                    ? resv.getEndTime()
+                    : (resv.getStartTime() != null ? resv.getStartTime().plusHours(1) : now);
+
+            if (now.isAfter(effectiveEnd)) {
                 resv.setStatus(ReservationStatus.COMPLETED);
+                if (resv.getEndTime() == null) {
+                    resv.setEndTime(effectiveEnd);
+                }
                 resv.setReminderSent(Boolean.TRUE);
                 reservationRepository.save(resv);
 
@@ -66,7 +73,7 @@ public class ReservationStatusScheduler {
                 );
 
                 log.info("Reserva {} encerrada automaticamente por término de horário ({})",
-                        resv.getId(), resv.getEndTime());
+                        resv.getId(), effectiveEnd);
                 continue;
             }
 
