@@ -9,12 +9,15 @@ import br.com.easyreserve.features.environment.dto.EnvironmentCreateDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentGetDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentRecommendationItemDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentRecommendationRequestDto;
+import br.com.easyreserve.features.environment.dto.EnvironmentUpdateDto;
 import br.com.easyreserve.features.environment.service.EnvironmentService;
 import br.com.easyreserve.features.environment_resources.dto.EnvironmentResourceCreateDto;
 import br.com.easyreserve.features.environment_resources.dto.EnvironmentResourceGetDto;
+import br.com.easyreserve.features.environment_resources.dto.EnvironmentResourceUpdateDto;
 import br.com.easyreserve.features.environment_resources.service.EnvironmentResourceService;
 import br.com.easyreserve.features.key.dto.KeyCreateDto;
 import br.com.easyreserve.features.key.dto.KeyGetDto;
+import br.com.easyreserve.features.key.dto.KeyUpdateDto;
 import br.com.easyreserve.features.key.service.KeyService;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
 import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
@@ -23,6 +26,7 @@ import br.com.easyreserve.features.reservation.enums.ReservationStatus;
 import br.com.easyreserve.features.reservation.service.ReservationService;
 import br.com.easyreserve.features.user.dto.UserCreateDto;
 import br.com.easyreserve.features.user.dto.UserGetDto;
+import br.com.easyreserve.features.user.dto.UserUpdateDto;
 import br.com.easyreserve.features.user.entity.UserEntity;
 import br.com.easyreserve.features.user.enums.Role;
 import br.com.easyreserve.features.user.service.UserService;
@@ -403,6 +407,38 @@ public class ChatbotServiceImpl implements ChatbotService {
                     Object res = toolCreateUser(args, currentUser, workspaceId);
                     if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
                         actionsExecuted.add("Usuário criado: " + map.get("username"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "atualizar_ambiente" -> {
+                    Object res = toolUpdateEnvironment(args, currentUser);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Ambiente atualizado: " + map.get("name"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "atualizar_elemento" -> {
+                    Object res = toolUpdateResource(args, currentUser);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Elemento atualizado: " + map.get("name"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "atualizar_chave" -> {
+                    Object res = toolUpdateKey(args, currentUser);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Chave atualizada: " + map.get("code"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "atualizar_usuario" -> {
+                    Object res = toolUpdateUser(args, currentUser);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Usuário atualizado: " + map.get("username"));
                         dataChanged[0] = true;
                     }
                     yield res;
@@ -963,6 +999,285 @@ public class ChatbotServiceImpl implements ChatbotService {
         }
     }
 
+    private Object toolUpdateEnvironment(JsonNode args, UserEntity currentUser) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem atualizar ambientes.");
+        }
+        String envQuery = args.path("environmentId").asText("");
+        if (envQuery.isBlank()) {
+            envQuery = args.path("environmentName").asText("");
+        }
+        if (envQuery.isBlank()) {
+            return Map.of("success", false, "error", "Informe o nome ou ID do ambiente que deseja atualizar.");
+        }
+
+        List<EnvironmentGetDto> allEnvs = environmentService.findAll();
+        EnvironmentGetDto env = findEnvironmentByIdOrName(allEnvs, envQuery);
+        if (env == null) {
+            return Map.of(
+                    "success", false,
+                    "error", "Ambiente não encontrado: '" + envQuery + "'.",
+                    "availableEnvironments", allEnvs.stream().map(EnvironmentGetDto::name).toList()
+            );
+        }
+
+        String newName = args.has("newName") && !args.get("newName").isNull() && !args.get("newName").asText("").isBlank()
+                ? args.get("newName").asText().trim()
+                : null;
+        String description = args.has("description") && !args.get("description").isNull()
+                ? args.get("description").asText().trim()
+                : null;
+        Integer capacity = null;
+        if (args.has("capacity") && !args.get("capacity").isNull()) {
+            int cap = args.get("capacity").asInt(0);
+            if (cap <= 0) {
+                return Map.of("success", false, "error", "A capacidade do ambiente deve ser maior que zero.");
+            }
+            capacity = cap;
+        }
+
+        if (newName == null && description == null && capacity == null) {
+            return Map.of("success", false, "error", "Informe pelo menos um campo para atualizar (newName, description ou capacity).");
+        }
+
+        EnvironmentGetDto updated = environmentService.update(
+                new EnvironmentUpdateDto(env.id(), newName, description, capacity, null)
+        );
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("environmentId", updated.id().toString());
+        resp.put("name", updated.name());
+        resp.put("capacity", updated.capacity());
+        resp.put("description", updated.description() != null ? updated.description() : "");
+        return resp;
+    }
+
+    private Object toolUpdateResource(JsonNode args, UserEntity currentUser) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem atualizar elementos/recursos.");
+        }
+        String resourceName = args.path("resourceName").asText("").trim();
+        if (resourceName.isBlank()) {
+            return Map.of("success", false, "error", "Informe o nome do elemento/recurso que deseja atualizar.");
+        }
+
+        String envQuery = args.path("environmentId").asText("");
+        if (envQuery.isBlank()) {
+            envQuery = args.path("environmentName").asText("");
+        }
+
+        List<EnvironmentResourceGetDto> allResources = environmentResourceService.findAll();
+        EnvironmentResourceGetDto target = null;
+
+        if (!envQuery.isBlank()) {
+            List<EnvironmentGetDto> allEnvs = environmentService.findAll();
+            EnvironmentGetDto env = findEnvironmentByIdOrName(allEnvs, envQuery);
+            if (env == null) {
+                return Map.of(
+                        "success", false,
+                        "error", "Ambiente não encontrado: '" + envQuery + "'.",
+                        "availableEnvironments", allEnvs.stream().map(EnvironmentGetDto::name).toList()
+                );
+            }
+            String q = resourceName.toLowerCase();
+            target = allResources.stream()
+                    .filter(r -> env.id().equals(r.environmentId()))
+                    .filter(r -> r.name().trim().equalsIgnoreCase(resourceName) || r.name().toLowerCase().contains(q))
+                    .findFirst()
+                    .orElse(null);
+            if (target == null) {
+                return Map.of(
+                        "success", false,
+                        "error", "Elemento '" + resourceName + "' não encontrado no ambiente '" + env.name() + "'."
+                );
+            }
+        } else {
+            String q = resourceName.toLowerCase();
+            target = allResources.stream()
+                    .filter(r -> r.environmentId() == null)
+                    .filter(r -> r.name().trim().equalsIgnoreCase(resourceName) || r.name().toLowerCase().contains(q))
+                    .findFirst()
+                    .orElse(null);
+            if (target == null) {
+                return Map.of(
+                        "success", false,
+                        "error", "Elemento '" + resourceName + "' não encontrado no catálogo da unidade."
+                );
+            }
+        }
+
+        String newName = args.has("newName") && !args.get("newName").isNull() && !args.get("newName").asText("").isBlank()
+                ? args.get("newName").asText().trim()
+                : null;
+        Integer quantity = null;
+        if (args.has("quantity") && !args.get("quantity").isNull()) {
+            int qVal = args.get("quantity").asInt(0);
+            if (qVal <= 0) {
+                return Map.of("success", false, "error", "A quantidade deve ser maior que zero.");
+            }
+            quantity = qVal;
+        }
+        Double weight = null;
+        if (args.has("weight") && !args.get("weight").isNull()) {
+            double wVal = args.get("weight").asDouble(0);
+            if (wVal <= 0) {
+                return Map.of("success", false, "error", "O peso deve ser maior que zero.");
+            }
+            weight = wVal;
+        }
+        Boolean operational = args.has("operational") && !args.get("operational").isNull()
+                ? args.get("operational").asBoolean()
+                : null;
+
+        if (newName == null && quantity == null && weight == null && operational == null) {
+            return Map.of("success", false, "error", "Informe ao menos um campo para atualizar (newName, weight, quantity ou operational).");
+        }
+
+        EnvironmentResourceGetDto updated = environmentResourceService.update(
+                new EnvironmentResourceUpdateDto(target.id(), null, newName, quantity, weight, operational, null)
+        );
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("id", updated.id().toString());
+        resp.put("name", updated.name());
+        resp.put("environmentName", updated.environmentName() != null ? updated.environmentName() : "Catálogo");
+        resp.put("weight", updated.weight());
+        resp.put("quantity", updated.quantity());
+        resp.put("operational", updated.operational());
+        return resp;
+    }
+
+    private Object toolUpdateKey(JsonNode args, UserEntity currentUser) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem atualizar chaves.");
+        }
+        String keyIdOrCode = args.path("keyId").asText("");
+        if (keyIdOrCode.isBlank()) {
+            keyIdOrCode = args.path("code").asText("");
+        }
+        String newCode = args.path("newCode").asText("").trim();
+        if (keyIdOrCode.isBlank() || newCode.isBlank()) {
+            return Map.of("success", false, "error", "Informe o código atual (ou ID) da chave e o novo código (newCode).");
+        }
+
+        String envQuery = args.path("environmentName").asText("");
+        UUID filterEnvId = null;
+        if (!envQuery.isBlank()) {
+            EnvironmentGetDto env = findEnvironmentByIdOrName(environmentService.findAll(), envQuery);
+            if (env != null) {
+                filterEnvId = env.id();
+            }
+        }
+
+        final UUID envIdFinal = filterEnvId;
+        final String targetQuery = keyIdOrCode.trim();
+        KeyGetDto found = keyService.findAll().stream()
+                .filter(k -> envIdFinal == null || envIdFinal.equals(k.environmentId()))
+                .filter(k -> k.id().toString().equalsIgnoreCase(targetQuery) || k.code().trim().equalsIgnoreCase(targetQuery))
+                .findFirst()
+                .orElse(null);
+
+        if (found == null) {
+            return Map.of("success", false, "error", "Chave não encontrada: '" + targetQuery + "'.");
+        }
+
+        KeyGetDto updated = keyService.update(new KeyUpdateDto(found.id(), newCode, null, null));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("keyId", updated.id().toString());
+        resp.put("code", updated.code());
+        resp.put("available", updated.available());
+        return resp;
+    }
+
+    private Object toolUpdateUser(JsonNode args, UserEntity currentUser) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem atualizar usuários.");
+        }
+        String query = args.path("userId").asText("");
+        if (query.isBlank()) query = args.path("username").asText("");
+        if (query.isBlank()) query = args.path("email").asText("");
+        if (query.isBlank()) query = args.path("name").asText("");
+
+        if (query.isBlank()) {
+            return Map.of("success", false, "error", "Informe o login (username), e-mail, nome ou ID do usuário que deseja atualizar.");
+        }
+
+        final String q = query.trim().toLowerCase();
+        List<UserGetDto> wsUsers = userService.findAll();
+        UserGetDto target = wsUsers.stream()
+                .filter(u -> u.id().toString().equalsIgnoreCase(q)
+                        || (u.username() != null && u.username().equalsIgnoreCase(q))
+                        || (u.email() != null && u.email().equalsIgnoreCase(q))
+                        || (u.name() != null && u.name().trim().equalsIgnoreCase(q)))
+                .findFirst()
+                .orElseGet(() -> wsUsers.stream()
+                        .filter(u -> u.name() != null && u.name().toLowerCase().contains(q))
+                        .findFirst()
+                        .orElse(null));
+
+        if (target == null) {
+            return Map.of("success", false, "error", "Usuário não encontrado na unidade: '" + query + "'.");
+        }
+
+        String newName = args.has("newName") && !args.get("newName").isNull() && !args.get("newName").asText("").isBlank()
+                ? args.get("newName").asText().trim() : null;
+        String newUsername = args.has("newUsername") && !args.get("newUsername").isNull() && !args.get("newUsername").asText("").isBlank()
+                ? args.get("newUsername").asText().trim() : null;
+        String newEmail = args.has("newEmail") && !args.get("newEmail").isNull() && !args.get("newEmail").asText("").isBlank()
+                ? args.get("newEmail").asText().trim() : null;
+        String newPassword = args.has("newPassword") && !args.get("newPassword").isNull() && !args.get("newPassword").asText("").isBlank()
+                ? args.get("newPassword").asText() : null;
+        String phone = args.has("phone") && !args.get("phone").isNull() ? args.get("phone").asText().trim() : null;
+        String cpf = args.has("cpf") && !args.get("cpf").isNull() ? args.get("cpf").asText().trim() : null;
+
+        if (newPassword != null && newPassword.length() < 6) {
+            return Map.of("success", false, "error", "A nova senha deve ter pelo menos 6 caracteres.");
+        }
+
+        Role newRole = null;
+        if (args.has("role") && !args.get("role").isNull() && !args.get("role").asText("").isBlank()) {
+            String roleStr = args.get("role").asText().trim().toUpperCase();
+            try {
+                newRole = Role.valueOf(roleStr);
+            } catch (IllegalArgumentException e) {
+                return Map.of("success", false, "error", "Perfil inválido: '" + roleStr + "'. Use COMMON" + (isOwner(currentUser) ? " ou ADMIN." : "."));
+            }
+        }
+
+        if (newName == null && newUsername == null && newEmail == null && newPassword == null
+                && phone == null && cpf == null && newRole == null) {
+            return Map.of("success", false, "error", "Informe pelo menos um campo para atualizar do usuário.");
+        }
+
+        try {
+            UserGetDto updated = userService.update(new UserUpdateDto(
+                    target.id(),
+                    newName,
+                    newUsername,
+                    newPassword,
+                    newEmail,
+                    phone,
+                    cpf,
+                    newRole,
+                    null
+            ));
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("userId", updated.id().toString());
+            resp.put("name", updated.name());
+            resp.put("username", updated.username());
+            resp.put("email", updated.email());
+            resp.put("role", updated.role().name());
+            resp.put("phone", updated.phone() != null ? updated.phone() : "");
+            return resp;
+        } catch (br.com.easyreserve.exception.UserAlreadyExistsException e) {
+            return Map.of("success", false, "error", "Já existe outro usuário com o login '" + newUsername + "'.");
+        } catch (br.com.easyreserve.exception.UserAlreadyExistWithEmailException e) {
+            return Map.of("success", false, "error", "Já existe outro usuário com o e-mail '" + newEmail + "'.");
+        }
+    }
+
     private EnvironmentGetDto findEnvironmentByIdOrName(List<EnvironmentGetDto> envs, String query) {
         if (query == null || query.isBlank()) return null;
         String q = query.trim().toLowerCase();
@@ -1017,18 +1332,17 @@ public class ChatbotServiceImpl implements ChatbotService {
         StringBuilder extraCapabilities = new StringBuilder();
         if (canManageSpaces) {
             extraCapabilities.append("""
-                    6. Cadastrar novos ambientes/salas (`criar_ambiente`).
-                    7. Cadastrar elementos/recursos no catálogo da unidade (`criar_elemento`).
-                    8. Associar/vincular elementos a um ambiente existente (`associar_elemento_ambiente`).
-                    9. Cadastrar chaves vinculadas a um ambiente (`criar_chave`).
+                    6. Cadastrar e atualizar ambientes/salas (`criar_ambiente`, `atualizar_ambiente` — nome, descrição e capacidade).
+                    7. Cadastrar e atualizar elementos/recursos no catálogo ou alocados em salas (`criar_elemento`, `associar_elemento_ambiente`, `atualizar_elemento` — nome, peso, quantidade e status operacional).
+                    8. Cadastrar e renomear chaves vinculadas a um ambiente (`criar_chave`, `atualizar_chave`).
                     """);
             if (canManageUsers) {
                 extraCapabilities.append("""
-                        10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários (`criar_usuario`) com perfil COMMON ou ADMIN (nunca OWNER).
+                        9. Listar, cadastrar e atualizar usuários da unidade (`listar_usuarios`, `criar_usuario`, `atualizar_usuario`) com perfil COMMON ou ADMIN (nunca OWNER).
                         """);
             } else {
                 extraCapabilities.append("""
-                        10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários comuns (`criar_usuario`, exclusivamente com perfil COMMON — não é permitido criar ADMIN nem OWNER).
+                        9. Listar, cadastrar e atualizar usuários comuns da unidade (`listar_usuarios`, `criar_usuario`, `atualizar_usuario`, exclusivamente perfil COMMON — não é permitido criar/alterar ADMIN nem OWNER).
                         """);
             }
         }
@@ -1222,6 +1536,63 @@ public class ChatbotServiceImpl implements ChatbotService {
                             "cpf", prop("STRING", "CPF opcional do usuário.")
                     ),
                     List.of("name", "username", "email", "password")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "atualizar_ambiente",
+                    "Atualiza dados de um ambiente existente (como capacidade, nome ou descrição).",
+                    Map.of(
+                            "environmentName", prop("STRING", "Nome atual ou ID do ambiente a ser atualizado."),
+                            "newName", prop("STRING", "Novo nome do ambiente (opcional)."),
+                            "description", prop("STRING", "Nova descrição do ambiente (opcional)."),
+                            "capacity", prop("INTEGER", "Nova capacidade máxima de pessoas (opcional, número positivo).")
+                    ),
+                    List.of("environmentName")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "atualizar_elemento",
+                    "Atualiza um elemento/recurso no catálogo (nome, peso) ou um elemento alocado em uma sala específica (quantidade, status operacional).",
+                    Map.of(
+                            "resourceName", prop("STRING", "Nome atual do elemento/recurso."),
+                            "environmentName", prop("STRING", "Nome ou ID do ambiente caso queira atualizar o elemento alocado nessa sala (se omitido, atualiza no catálogo global da unidade)."),
+                            "newName", prop("STRING", "Novo nome do elemento (opcional)."),
+                            "weight", prop("NUMBER", "Novo peso no motor de recomendação (opcional, para catálogo)."),
+                            "quantity", prop("INTEGER", "Nova quantidade do elemento na sala (opcional, quando environmentName for informado)."),
+                            "operational", prop("BOOLEAN", "Indica se está operacional (true) ou em manutenção (false) na sala (opcional).")
+                    ),
+                    List.of("resourceName")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "atualizar_chave",
+                    "Renomeia o código de uma chave existente na portaria.",
+                    Map.of(
+                            "code", prop("STRING", "Código atual ou ID da chave."),
+                            "environmentName", prop("STRING", "Nome do ambiente da chave (opcional, ajuda a desambiguar)."),
+                            "newCode", prop("STRING", "Novo código identificador da chave.")
+                    ),
+                    List.of("code", "newCode")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "atualizar_usuario",
+                    isOwner(currentUser)
+                            ? "Atualiza dados de um usuário (COMMON ou ADMIN) da unidade."
+                            : "Atualiza dados de um usuário comum (COMMON) da unidade (ADMIN não pode editar ADMIN nem OWNER).",
+                    Map.of(
+                            "username", prop("STRING", "Login (username), e-mail, nome ou ID do usuário a ser atualizado."),
+                            "newName", prop("STRING", "Novo nome completo (opcional)."),
+                            "newUsername", prop("STRING", "Novo login (opcional)."),
+                            "newEmail", prop("STRING", "Novo e-mail (opcional)."),
+                            "newPassword", prop("STRING", "Nova senha com no mínimo 6 caracteres (opcional)."),
+                            "phone", prop("STRING", "Novo telefone (opcional)."),
+                            "cpf", prop("STRING", "Novo CPF (opcional)."),
+                            "role", prop("STRING", isOwner(currentUser)
+                                    ? "Novo perfil: COMMON ou ADMIN (opcional; OWNER não permitido)."
+                                    : "Perfil mantido como COMMON (ADMIN não pode alterar perfil).")
+                    ),
+                    List.of("username")
             ));
         }
 
