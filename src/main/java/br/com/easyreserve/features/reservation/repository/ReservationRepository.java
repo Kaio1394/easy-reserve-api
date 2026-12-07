@@ -11,18 +11,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ReservationRepository extends JpaRepository<ReservationEntity, UUID> {
-    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user LEFT JOIN FETCH r.pickedUpBy LEFT JOIN FETCH r.returnedBy ORDER BY r.createdAt DESC")
     List<ReservationEntity> findAllWithDetails();
 
-    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.workspace.id = :workspaceId AND r.active = true ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user LEFT JOIN FETCH r.pickedUpBy LEFT JOIN FETCH r.returnedBy WHERE r.workspace.id = :workspaceId AND r.active = true ORDER BY r.createdAt DESC")
     List<ReservationEntity> findByWorkspaceId(@Param("workspaceId") UUID workspaceId);
 
-    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.id = :id")
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user LEFT JOIN FETCH r.pickedUpBy LEFT JOIN FETCH r.returnedBy WHERE r.id = :id")
     Optional<ReservationEntity> findByIdWithDetails(@Param("id") UUID id);
 
-    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.environment.id = :environmentId AND r.status = :status AND r.active = true")
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user LEFT JOIN FETCH r.pickedUpBy LEFT JOIN FETCH r.returnedBy WHERE r.environment.id = :environmentId AND r.status = :status AND r.active = true")
     List<ReservationEntity> findActiveByEnvironmentId(@Param("environmentId") UUID environmentId, @Param("status") ReservationStatus status);
 
-    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user WHERE r.key.id = :keyId AND r.status = :status AND r.active = true")
+    @Query("SELECT r FROM ReservationEntity r JOIN FETCH r.workspace JOIN FETCH r.environment JOIN FETCH r.key JOIN FETCH r.user LEFT JOIN FETCH r.pickedUpBy LEFT JOIN FETCH r.returnedBy WHERE r.key.id = :keyId AND r.status = :status AND r.active = true")
     List<ReservationEntity> findActiveByKeyId(@Param("keyId") UUID keyId, @Param("status") ReservationStatus status);
 }

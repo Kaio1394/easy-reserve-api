@@ -50,14 +50,34 @@ public class EmailServiceImpl implements EmailService {
             LocalDateTime startTime,
             LocalDateTime endTime,
             String purpose,
-            boolean isOngoingNow
+            boolean isOngoingNow,
+            String pickupPin
     ) {
         String startFormatted = startTime != null ? startTime.format(DATE_TIME_FORMATTER) : "Imediato";
         String endFormatted = endTime != null ? endTime.format(DATE_TIME_FORMATTER) : "Não informado";
         String purposeText = (purpose != null && !purpose.isBlank()) ? escapeHtml(purpose.trim()) : "Não informada";
-        String statusText = isOngoingNow
-                ? "Em andamento (chave retirada)"
-                : "Agendada (chave disponível na portaria até o horário)";
+        boolean hasPin = pickupPin != null && !pickupPin.isBlank();
+        String statusText = hasPin
+                ? "Confirmada — retire a chave na portaria informando o PIN abaixo"
+                : (isOngoingNow
+                    ? "Em andamento (chave retirada)"
+                    : "Agendada (chave disponível na portaria até o horário)");
+
+        String pinBlockHtml = hasPin
+                ? """
+                  <div style="margin:18px 0;padding:14px 18px;background-color:#eff6ff;border:1px solid #93c5fd;border-radius:8px;text-align:center;">
+                      <div style="font-size:11px;font-weight:700;color:#003366;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:4px;">
+                          PIN de Retirada na Portaria
+                      </div>
+                      <div style="font-size:28px;font-weight:800;font-family:monospace;letter-spacing:8px;color:#002244;">
+                          %s
+                      </div>
+                      <div style="font-size:11px;color:#475569;margin-top:4px;">
+                          Informe este código de 4 dígitos ao retirar a chave física na portaria.
+                      </div>
+                  </div>
+                  """.formatted(escapeHtml(pickupPin.trim()))
+                : "";
 
         String contentHtml = """
                 <div style="margin:0 0 18px;">
@@ -99,6 +119,7 @@ public class EmailServiceImpl implements EmailService {
                         <td style="padding:10px 14px;color:#047857;font-weight:700;">%s</td>
                     </tr>
                 </table>
+                %s
                 <p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
                     Lembre-se de devolver a chave na portaria ao término do período reservado.
                 </p>
@@ -110,7 +131,8 @@ public class EmailServiceImpl implements EmailService {
                 escapeHtml(startFormatted),
                 escapeHtml(endFormatted),
                 purposeText,
-                escapeHtml(statusText)
+                escapeHtml(statusText),
+                pinBlockHtml
         );
 
         String icsContent = buildIcsContent(
@@ -137,6 +159,73 @@ public class EmailServiceImpl implements EmailService {
                 "confirmação de reserva",
                 icsContent,
                 "REQUEST"
+        );
+    }
+
+    @Async
+    @Override
+    public void sendOverdueKeyAlert(
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDateTime startTime,
+            LocalDateTime endTime
+    ) {
+        String startFormatted = startTime != null ? startTime.format(DATE_TIME_FORMATTER) : "Não informado";
+        String endFormatted = endTime != null ? endTime.format(DATE_TIME_FORMATTER) : "Não informado";
+
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#fef2f2;color:#b91c1c;border:1px solid #fecaca;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        DEVOLUÇÃO DE CHAVE PENDENTE
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
+                <p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#334155;">
+                    O horário da sua reserva já foi encerrado e a chave abaixo ainda consta como <strong>não devolvida na portaria</strong>. Por favor, entregue a chave o quanto antes para liberar o espaço aos próximos usuários:
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Ambiente</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Chave</td>
+                        <td style="padding:10px 14px;font-family:monospace;font-weight:700;color:#b91c1c;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Início</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;">Término Previsto</td>
+                        <td style="padding:10px 14px;color:#b91c1c;font-weight:700;">%s</td>
+                    </tr>
+                </table>
+                """.formatted(
+                escapeHtml(recipientName != null ? recipientName : "Usuário"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(environmentName != null ? environmentName : "—"),
+                escapeHtml(keyCode != null ? keyCode : "—"),
+                escapeHtml(startFormatted),
+                escapeHtml(endFormatted)
+        );
+
+        String html = wrapBaseLayout("Aviso de Devolução de Chave — Portaria", contentHtml);
+        sendHtmlEmailWithOptionalIcs(
+                recipientEmail,
+                recipientName,
+                "Devolução de Chave Pendente — " + (environmentName != null ? environmentName : "Ambiente"),
+                html,
+                "aviso de devolução de chave atrasada",
+                null,
+                null
         );
     }
 

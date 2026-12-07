@@ -1,5 +1,6 @@
 package br.com.easyreserve.features.reservation.controller;
 
+import br.com.easyreserve.features.reservation.dto.KeyPickupRequestDto;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
 import br.com.easyreserve.features.reservation.dto.ReservationDeleteDto;
 import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("api/v1/reservations")
@@ -44,5 +46,18 @@ public class ReservationController {
     public ResponseEntity<Void> delete(@Valid @RequestBody ReservationDeleteDto dto) {
         reservationService.delete(dto);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/pickup")
+    public ResponseEntity<ReservationGetDto> confirmPickup(
+            @PathVariable UUID id,
+            @RequestBody(required = false) KeyPickupRequestDto dto
+    ) {
+        return ResponseEntity.ok(reservationService.confirmKeyPickup(id, dto));
+    }
+
+    @PostMapping("/{id}/return")
+    public ResponseEntity<ReservationGetDto> confirmReturn(@PathVariable UUID id) {
+        return ResponseEntity.ok(reservationService.confirmKeyReturn(id));
     }
 }

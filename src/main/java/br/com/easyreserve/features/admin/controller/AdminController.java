@@ -7,6 +7,7 @@ import br.com.easyreserve.features.admin.service.AdminService;
 import br.com.easyreserve.features.bug_report.dto.BugReportGetDto;
 import br.com.easyreserve.features.bug_report.dto.BugReportUpdateDto;
 import br.com.easyreserve.features.user.dto.UserGetDto;
+import br.com.easyreserve.features.workspace.dto.WorkspaceKeySettingsDto;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -40,6 +41,14 @@ public class AdminController {
             @Valid @RequestBody AdminStatusUpdateDto dto
     ) {
         return ResponseEntity.ok(adminService.updateWorkspaceStatus(id, Boolean.TRUE.equals(dto.active())));
+    }
+
+    @PutMapping("/workspaces/{id}/key-settings")
+    public ResponseEntity<AdminWorkspaceSummaryDto> updateWorkspaceKeySettings(
+            @PathVariable UUID id,
+            @RequestBody WorkspaceKeySettingsDto dto
+    ) {
+        return ResponseEntity.ok(adminService.updateWorkspaceKeySettings(id, dto));
     }
 
     @PutMapping("/users/{id}/status")

@@ -191,13 +191,13 @@ public class UserServiceImpl implements UserService {
         if (actor == null) {
             return;
         }
-        if (actor.getRole() == Role.ADMIN && targetRole != Role.COMMON) {
+        if (actor.getRole() == Role.ADMIN && targetRole != Role.COMMON && targetRole != Role.PORTARIA) {
             throw new AccessDeniedException(
-                    "Administradores (ADMIN) podem cadastrar apenas usuários COMMON. Não é permitido criar outros usuários ADMIN ou OWNER."
+                    "Administradores (ADMIN) podem cadastrar apenas usuários COMMON ou PORTARIA. Não é permitido criar outros usuários ADMIN ou OWNER."
             );
         }
-        if (actor.getRole() == Role.COMMON) {
-            throw new AccessDeniedException("Usuários comuns não têm permissão para cadastrar usuários.");
+        if (actor.getRole() == Role.COMMON || actor.getRole() == Role.PORTARIA) {
+            throw new AccessDeniedException("Seu perfil não tem permissão para cadastrar usuários.");
         }
     }
 
@@ -217,12 +217,12 @@ public class UserServiceImpl implements UserService {
             throw new AccessDeniedException("Não é permitido remover o proprietário (OWNER) da unidade.");
         }
         if (actor.getRole() == Role.ADMIN) {
-            if (targetUser.getRole() != Role.COMMON) {
+            if (targetUser.getRole() != Role.COMMON && targetUser.getRole() != Role.PORTARIA) {
                 throw new AccessDeniedException(
-                        "Administradores (ADMIN) só podem gerenciar usuários com perfil COMMON (não é permitido alterar ou remover ADMIN ou OWNER)."
+                        "Administradores (ADMIN) só podem gerenciar usuários COMMON ou PORTARIA (não é permitido alterar ou remover ADMIN ou OWNER)."
                 );
             }
-            if (newRole != null && newRole != Role.COMMON) {
+            if (newRole != null && newRole != Role.COMMON && newRole != Role.PORTARIA) {
                 throw new AccessDeniedException(
                         "Administradores (ADMIN) não podem promover usuários para ADMIN ou OWNER."
                 );
@@ -236,8 +236,8 @@ public class UserServiceImpl implements UserService {
                         "Não é permitido atribuir o perfil OWNER ou SUPER_ADMIN a outro usuário."
                 );
             }
-        } else if (actor.getRole() == Role.COMMON) {
-            throw new AccessDeniedException("Usuários comuns não têm permissão para gerenciar outros usuários.");
+        } else if (actor.getRole() == Role.COMMON || actor.getRole() == Role.PORTARIA) {
+            throw new AccessDeniedException("Seu perfil não tem permissão para gerenciar outros usuários.");
         }
     }
 }

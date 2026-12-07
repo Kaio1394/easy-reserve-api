@@ -21,6 +21,7 @@ import br.com.easyreserve.features.user.dto.UserGetDto;
 import br.com.easyreserve.features.user.entity.UserEntity;
 import br.com.easyreserve.features.user.enums.Role;
 import br.com.easyreserve.features.user.repository.UserRepository;
+import br.com.easyreserve.features.workspace.dto.WorkspaceKeySettingsDto;
 import br.com.easyreserve.features.workspace.entity.WorkspaceEntity;
 import br.com.easyreserve.features.workspace.repository.WorkspaceRepository;
 import org.springframework.stereotype.Service;
@@ -212,6 +213,32 @@ public class AdminServiceImpl implements AdminService {
         workspace.setActive(active);
         workspace = workspaceRepository.save(workspace);
 
+        return loadSingleWorkspaceSummary(workspace);
+    }
+
+    @Transactional
+    @Override
+    public AdminWorkspaceSummaryDto updateWorkspaceKeySettings(UUID workspaceId, WorkspaceKeySettingsDto dto) {
+        WorkspaceEntity workspace = workspaceRepository.findById(workspaceId)
+                .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
+
+        if (dto.keyControlMode() != null && !dto.keyControlMode().isBlank()) {
+            String normalized = dto.keyControlMode().trim().toUpperCase();
+            if (!"AUTOMATIC".equals(normalized) && !"RECEPTION".equals(normalized)) {
+                throw new IllegalArgumentException("Modo inválido. Use AUTOMATIC ou RECEPTION.");
+            }
+            workspace.setKeyControlMode(normalized);
+        }
+        if (dto.requirePickupPin() != null) {
+            workspace.setRequirePickupPin(dto.requirePickupPin());
+        }
+
+        workspace = workspaceRepository.save(workspace);
+        return loadSingleWorkspaceSummary(workspace);
+    }
+
+    private AdminWorkspaceSummaryDto loadSingleWorkspaceSummary(WorkspaceEntity workspace) {
+        UUID workspaceId = workspace.getId();
         List<UserEntity> wsUsers = userRepository.findAllWithWorkspace().stream()
                 .filter(u -> u.getWorkspace() != null && workspaceId.equals(u.getWorkspace().getId()) && u.getRole() != Role.SUPER_ADMIN)
                 .toList();
@@ -292,6 +319,8 @@ public class AdminServiceImpl implements AdminService {
                 ws.getName(),
                 ws.getSlug(),
                 ws.getActive(),
+                ws.getKeyControlMode() != null ? ws.getKeyControlMode() : "AUTOMATIC",
+                Boolean.TRUE.equals(ws.getRequirePickupPin()),
                 ws.getCreatedAt(),
                 wsUsers.size(),
                 activeUserCount,

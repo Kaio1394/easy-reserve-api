@@ -6,11 +6,14 @@ import br.com.easyreserve.features.environment.entity.EnvironmentEntity;
 import br.com.easyreserve.features.environment.repository.EnvironmentRepository;
 import br.com.easyreserve.features.key.entity.KeyEntity;
 import br.com.easyreserve.features.key.repository.KeyRepository;
+import br.com.easyreserve.features.reservation.dto.KeyPickupRequestDto;
+import br.com.easyreserve.features.reservation.dto.KeyScanResponseDto;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
 import br.com.easyreserve.features.reservation.dto.ReservationDeleteDto;
 import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
 import br.com.easyreserve.features.reservation.dto.ReservationUpdateDto;
 import br.com.easyreserve.features.reservation.entity.ReservationEntity;
+import br.com.easyreserve.features.reservation.enums.KeyCustodyStatus;
 import br.com.easyreserve.features.reservation.enums.ReservationStatus;
 import br.com.easyreserve.features.reservation.repository.ReservationRepository;
 import br.com.easyreserve.features.reservation_history.enums.ReservationHistoryAction;
@@ -26,12 +29,17 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class ReservationServiceImpl implements ReservationService {
+
+    private static final SecureRandom PIN_RANDOM = new SecureRandom();
 
     private final ReservationRepository reservationRepository;
     private final WorkspaceRepository workspaceRepository;
@@ -120,46 +128,71 @@ public class ReservationServiceImpl implements ReservationService {
             throw new RuntimeException("Usuário responsável pela reserva não identificado");
         }
 
-        // A chave passa para o status EM USO (available = false) SOMENTE se a reserva
-        // está ocorrendo neste momento exato
+        boolean receptionMode = workspace.isReceptionMode();
         boolean isOngoingNow = !now.isBefore(newStart) && now.isBefore(newEnd);
-        if (isOngoingNow) {
-            key.setAvailable(Boolean.FALSE);
-            keyRepository.save(key);
-        } else {
-            // Se a reserva é para outro horário (ex: futuro), a chave só estará EM USO se
-            // houver outra reserva ocorrendo agora
-            boolean otherOngoingNow = activeEnvReservations.stream()
-                    .filter(r -> r.getKey() != null && r.getKey().getId().equals(key.getId()))
-                    .anyMatch(r -> {
-                        LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
-                        LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
-                        return !now.isBefore(start) && now.isBefore(end);
-                    });
-            key.setAvailable(!otherOngoingNow);
-            keyRepository.save(key);
-        }
+        String generatedPin = null;
 
         ReservationEntity entity = dto.toEntity(workspace, environment, key, user);
         // Persiste explicitamente newStart e newEnd consistentes (evita endTime nulo e dupla leitura de LocalDateTime.now())
         entity.setStartTime(newStart);
         entity.setEndTime(newEnd);
+
+        if (receptionMode) {
+            entity.setKeyCustodyStatus(KeyCustodyStatus.PENDING_PICKUP);
+            generatedPin = String.valueOf(1000 + PIN_RANDOM.nextInt(9000));
+            entity.setPickupPin(generatedPin);
+            // No modo Portaria, a chave só fica EM USO quando o porteiro confirma a retirada física
+            boolean physicallyOut = activeEnvReservations.stream()
+                    .filter(r -> r.getKey() != null && r.getKey().getId().equals(key.getId()))
+                    .anyMatch(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                            || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE);
+            key.setAvailable(!physicallyOut);
+            keyRepository.save(key);
+        } else {
+            entity.setKeyCustodyStatus(KeyCustodyStatus.AUTOMATIC);
+            // A chave passa para o status EM USO (available = false) SOMENTE se a reserva
+            // está ocorrendo neste momento exato
+            if (isOngoingNow) {
+                key.setAvailable(Boolean.FALSE);
+                keyRepository.save(key);
+            } else {
+                boolean otherOngoingNow = activeEnvReservations.stream()
+                        .filter(r -> r.getKey() != null && r.getKey().getId().equals(key.getId()))
+                        .anyMatch(r -> {
+                            LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
+                            LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
+                            return !now.isBefore(start) && now.isBefore(end);
+                        });
+                key.setAvailable(!otherOngoingNow);
+                keyRepository.save(key);
+            }
+        }
+
         // Se a reserva começa agora ou em menos de 30 minutos, evita enviar lembrete duplicado logo após a confirmação
         if (isOngoingNow || !newStart.isAfter(now.plusMinutes(30))) {
             entity.setReminderSent(Boolean.TRUE);
         }
         entity = reservationRepository.save(entity);
 
-        String historyNotes = isOngoingNow
-                ? "Reserva confirmada — chave " + key.getCode() + " retirada (EM USO no momento)"
-                : "Reserva agendada — chave " + key.getCode()
-                        + " permanece DISPONÍVEL na portaria até o horário agendado";
+        String historyNotes;
+        if (receptionMode) {
+            historyNotes = "Reserva confirmada (Modo Portaria) — aguardando retirada física da chave " + key.getCode() + " no balcão";
+        } else {
+            historyNotes = isOngoingNow
+                    ? "Reserva confirmada — chave " + key.getCode() + " retirada (EM USO no momento)"
+                    : "Reserva agendada — chave " + key.getCode()
+                            + " permanece DISPONÍVEL na portaria até o horário agendado";
+        }
 
         reservationHistoryService.recordHistory(
                 entity,
                 ReservationHistoryAction.CREATED,
                 historyNotes,
                 false);
+
+        String pinForEmail = (receptionMode && Boolean.TRUE.equals(workspace.getRequirePickupPin()))
+                ? generatedPin
+                : null;
 
         emailService.sendReservationConfirmation(
                 entity.getId(),
@@ -171,21 +204,28 @@ public class ReservationServiceImpl implements ReservationService {
                 entity.getStartTime(),
                 entity.getEndTime(),
                 entity.getPurpose(),
-                isOngoingNow);
+                !receptionMode && isOngoingNow,
+                pinForEmail);
 
-        return ReservationGetDto.fromEntity(entity);
+        return ReservationGetDto.fromEntity(entity, true);
     }
 
     @Transactional(readOnly = true)
     @Override
     public List<ReservationGetDto> findAll() {
         java.util.UUID wsId = br.com.easyreserve.common.security.SecurityUtils.getCurrentWorkspaceId();
+        UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
+        boolean isPortariaOnly = current != null && current.getRole() == Role.PORTARIA;
         List<ReservationEntity> reservations = wsId != null
                 ? reservationRepository.findByWorkspaceId(wsId)
                 : reservationRepository.findAllWithDetails();
         return reservations.stream()
                 .filter(r -> Boolean.TRUE.equals(r.getActive()))
-                .map(ReservationGetDto::fromEntity)
+                .map(r -> {
+                    boolean exposePin = !isPortariaOnly
+                            || (current != null && r.getUser() != null && current.getId().equals(r.getUser().getId()));
+                    return ReservationGetDto.fromEntity(r, exposePin);
+                })
                 .toList();
     }
 
@@ -224,10 +264,34 @@ public class ReservationServiceImpl implements ReservationService {
         KeyEntity key = entity.getKey();
 
         if (statusChanged) {
+            UserEntity currentActor = SecurityUtils.getCurrentUser().orElse(null);
+            boolean receptionMode = entity.getWorkspace() != null && entity.getWorkspace().isReceptionMode();
+            boolean isCommon = currentActor != null && currentActor.getRole() == Role.COMMON;
+            boolean keyPhysicallyWithUser = entity.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                    || entity.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE;
+
+            if (receptionMode && isCommon) {
+                if (dto.status() == ReservationStatus.COMPLETED) {
+                    throw new AccessDeniedException(
+                            "A devolução da chave deve ser confirmada presencialmente na portaria."
+                    );
+                }
+                if (dto.status() == ReservationStatus.CANCELLED && keyPhysicallyWithUser) {
+                    throw new AccessDeniedException(
+                            "A chave já foi retirada. Devolva-a presencialmente na portaria para encerrar esta reserva."
+                    );
+                }
+            }
+
             entity.setStatus(dto.status());
             if (dto.status() == ReservationStatus.COMPLETED || dto.status() == ReservationStatus.CANCELLED) {
                 if (entity.getEndTime() == null) {
                     entity.setEndTime(LocalDateTime.now());
+                }
+                if (dto.status() == ReservationStatus.COMPLETED && receptionMode && keyPhysicallyWithUser) {
+                    entity.setKeyCustodyStatus(KeyCustodyStatus.RETURNED);
+                    entity.setReturnedAt(LocalDateTime.now());
+                    entity.setReturnedBy(currentActor);
                 }
 
                 if (dto.status() == ReservationStatus.COMPLETED) {
@@ -346,6 +410,150 @@ public class ReservationServiceImpl implements ReservationService {
         }
     }
 
+    @Transactional
+    @Override
+    public ReservationGetDto confirmKeyPickup(UUID reservationId, KeyPickupRequestDto dto) {
+        ReservationEntity entity = reservationRepository.findByIdWithDetails(reservationId)
+                .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
+
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+        UserEntity operator = SecurityUtils.requireCurrentUser();
+        if (operator.getRole() != Role.PORTARIA && operator.getRole() != Role.ADMIN && operator.getRole() != Role.OWNER) {
+            throw new AccessDeniedException("Apenas a Portaria, Administradores ou Proprietário podem confirmar retirada de chave.");
+        }
+
+        environmentRepository.findByIdForUpdate(entity.getEnvironment().getId());
+
+        if (entity.getStatus() != ReservationStatus.ACTIVE || !Boolean.TRUE.equals(entity.getActive())) {
+            throw new RuntimeException("Esta reserva não está mais ativa e não permite retirada de chave.");
+        }
+        if (entity.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP || entity.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE) {
+            throw new RuntimeException("A chave desta reserva já foi entregue ao usuário.");
+        }
+        if (entity.getKeyCustodyStatus() == KeyCustodyStatus.RETURNED) {
+            throw new RuntimeException("A chave desta reserva já foi devolvida.");
+        }
+
+        WorkspaceEntity workspace = entity.getWorkspace();
+        if (Boolean.TRUE.equals(workspace.getRequirePickupPin())
+                && entity.getPickupPin() != null
+                && !entity.getPickupPin().isBlank()) {
+            String providedPin = dto != null && dto.pin() != null ? dto.pin().trim() : "";
+            if (!entity.getPickupPin().equals(providedPin)) {
+                throw new RuntimeException("PIN de retirada inválido. Solicite o código de 4 dígitos ao responsável pela reserva.");
+            }
+        }
+
+        KeyEntity key = entity.getKey();
+        // Verifica se a chave física ainda não está em posse de outro usuário
+        List<ReservationEntity> sameKeyActive = reservationRepository.findActiveByKeyId(key.getId(), ReservationStatus.ACTIVE);
+        for (ReservationEntity other : sameKeyActive) {
+            if (!other.getId().equals(entity.getId())
+                    && (other.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                        || other.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE)) {
+                throw new RuntimeException(
+                        "A chave \"" + key.getCode() + "\" ainda consta fisicamente com "
+                                + (other.getUser() != null ? other.getUser().getName() : "outro usuário")
+                                + ". Confirme a devolução anterior antes de entregar novamente."
+                );
+            }
+        }
+
+        UserEntity managedOperator = userRepository.findById(operator.getId()).orElse(operator);
+        entity.setKeyCustodyStatus(KeyCustodyStatus.PICKED_UP);
+        entity.setPickedUpAt(LocalDateTime.now());
+        entity.setPickedUpBy(managedOperator);
+        entity = reservationRepository.save(entity);
+
+        key.setAvailable(Boolean.FALSE);
+        keyRepository.save(key);
+
+        String notes = "Retirada física confirmada na portaria — chave " + key.getCode()
+                + " entregue a " + (entity.getUser() != null ? entity.getUser().getName() : "usuário")
+                + " por " + managedOperator.getName();
+        reservationHistoryService.recordHistory(entity, ReservationHistoryAction.UPDATED, notes, false);
+
+        boolean exposePin = operator.getRole() != Role.PORTARIA;
+        return ReservationGetDto.fromEntity(entity, exposePin);
+    }
+
+    @Transactional
+    @Override
+    public ReservationGetDto confirmKeyReturn(UUID reservationId) {
+        ReservationEntity entity = reservationRepository.findByIdWithDetails(reservationId)
+                .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
+
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+        UserEntity operator = SecurityUtils.requireCurrentUser();
+        if (operator.getRole() != Role.PORTARIA && operator.getRole() != Role.ADMIN && operator.getRole() != Role.OWNER) {
+            throw new AccessDeniedException("Apenas a Portaria, Administradores ou Proprietário podem confirmar devolução de chave.");
+        }
+
+        environmentRepository.findByIdForUpdate(entity.getEnvironment().getId());
+
+        if (entity.getKeyCustodyStatus() == KeyCustodyStatus.RETURNED) {
+            throw new RuntimeException("A devolução desta chave já foi registrada.");
+        }
+
+        UserEntity managedOperator = userRepository.findById(operator.getId()).orElse(operator);
+        entity.setKeyCustodyStatus(KeyCustodyStatus.RETURNED);
+        entity.setReturnedAt(LocalDateTime.now());
+        entity.setReturnedBy(managedOperator);
+        entity.setStatus(ReservationStatus.COMPLETED);
+        entity = reservationRepository.save(entity);
+
+        KeyEntity key = entity.getKey();
+        syncKeyAvailabilityAtNow(key, entity.getId());
+
+        String notes = "Devolução física confirmada na portaria — chave " + key.getCode()
+                + " recebida de " + (entity.getUser() != null ? entity.getUser().getName() : "usuário")
+                + " por " + managedOperator.getName();
+        reservationHistoryService.recordHistory(entity, ReservationHistoryAction.COMPLETED, notes, false);
+
+        boolean exposePin = operator.getRole() != Role.PORTARIA;
+        return ReservationGetDto.fromEntity(entity, exposePin);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public KeyScanResponseDto scanKey(UUID keyId) {
+        KeyEntity key = keyRepository.findByIdWithWorkspace(keyId)
+                .orElseThrow(() -> new RuntimeException("Chave não encontrada"));
+        WorkspaceEntity ws = key.getEnvironment().getWorkspace();
+        SecurityUtils.assertSameWorkspace(ws.getId());
+
+        UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
+        boolean exposePin = current == null || current.getRole() != Role.PORTARIA;
+
+        List<ReservationEntity> activeForKey = reservationRepository.findActiveByKeyId(key.getId(), ReservationStatus.ACTIVE);
+
+        ReservationGetDto activeCustody = activeForKey.stream()
+                .filter(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                        || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE)
+                .findFirst()
+                .map(r -> ReservationGetDto.fromEntity(r, exposePin))
+                .orElse(null);
+
+        List<ReservationGetDto> pendingPickup = activeForKey.stream()
+                .filter(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PENDING_PICKUP
+                        || r.getKeyCustodyStatus() == KeyCustodyStatus.AUTOMATIC)
+                .sorted(Comparator.comparing(r -> r.getStartTime() != null ? r.getStartTime() : LocalDateTime.now()))
+                .map(r -> ReservationGetDto.fromEntity(r, exposePin))
+                .toList();
+
+        return new KeyScanResponseDto(
+                key.getId(),
+                key.getCode(),
+                key.getEnvironment().getId(),
+                key.getEnvironment().getName(),
+                key.getAvailable(),
+                ws.getKeyControlMode() != null ? ws.getKeyControlMode() : "AUTOMATIC",
+                Boolean.TRUE.equals(ws.getRequirePickupPin()),
+                activeCustody,
+                pendingPickup
+        );
+    }
+
     private void assertCanManageReservation(ReservationEntity reservation) {
         UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
         if (current != null && current.getRole() == Role.COMMON) {
@@ -360,18 +568,33 @@ public class ReservationServiceImpl implements ReservationService {
         if (key == null || key.getId() == null)
             return;
         LocalDateTime now = LocalDateTime.now();
+        boolean receptionMode = key.getEnvironment() != null
+                && key.getEnvironment().getWorkspace() != null
+                && key.getEnvironment().getWorkspace().isReceptionMode();
+
         List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
                 key.getEnvironment().getId(),
                 ReservationStatus.ACTIVE);
-        boolean inUseNow = activeEnvReservations.stream()
-                .filter(r -> (ignoreReservationId == null || !r.getId().equals(ignoreReservationId))
-                        && r.getKey() != null
-                        && r.getKey().getId().equals(key.getId()))
-                .anyMatch(r -> {
-                    LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
-                    LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
-                    return !now.isBefore(start) && now.isBefore(end);
-                });
+
+        boolean inUseNow;
+        if (receptionMode) {
+            inUseNow = activeEnvReservations.stream()
+                    .filter(r -> (ignoreReservationId == null || !r.getId().equals(ignoreReservationId))
+                            && r.getKey() != null
+                            && r.getKey().getId().equals(key.getId()))
+                    .anyMatch(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                            || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE);
+        } else {
+            inUseNow = activeEnvReservations.stream()
+                    .filter(r -> (ignoreReservationId == null || !r.getId().equals(ignoreReservationId))
+                            && r.getKey() != null
+                            && r.getKey().getId().equals(key.getId()))
+                    .anyMatch(r -> {
+                        LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
+                        LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
+                        return !now.isBefore(start) && now.isBefore(end);
+                    });
+        }
         key.setAvailable(!inUseNow);
         keyRepository.save(key);
     }

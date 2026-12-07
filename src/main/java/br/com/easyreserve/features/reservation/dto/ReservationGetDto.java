@@ -1,6 +1,7 @@
 package br.com.easyreserve.features.reservation.dto;
 
 import br.com.easyreserve.features.reservation.entity.ReservationEntity;
+import br.com.easyreserve.features.reservation.enums.KeyCustodyStatus;
 import br.com.easyreserve.features.reservation.enums.ReservationStatus;
 
 import java.time.LocalDateTime;
@@ -20,11 +21,21 @@ public record ReservationGetDto(
         LocalDateTime startTime,
         LocalDateTime endTime,
         ReservationStatus status,
+        KeyCustodyStatus keyCustodyStatus,
+        String pickupPin,
+        LocalDateTime pickedUpAt,
+        String pickedUpByName,
+        LocalDateTime returnedAt,
+        String returnedByName,
         Boolean active,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
     public static ReservationGetDto fromEntity(ReservationEntity entity) {
+        return fromEntity(entity, true);
+    }
+
+    public static ReservationGetDto fromEntity(ReservationEntity entity, boolean exposePin) {
         if (entity == null) {
             return null;
         }
@@ -42,6 +53,12 @@ public record ReservationGetDto(
                 entity.getStartTime(),
                 entity.getEndTime(),
                 entity.getStatus(),
+                entity.getKeyCustodyStatus() != null ? entity.getKeyCustodyStatus() : KeyCustodyStatus.AUTOMATIC,
+                exposePin ? entity.getPickupPin() : null,
+                entity.getPickedUpAt(),
+                entity.getPickedUpBy() != null ? entity.getPickedUpBy().getName() : null,
+                entity.getReturnedAt(),
+                entity.getReturnedBy() != null ? entity.getReturnedBy().getName() : null,
                 entity.getActive(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()

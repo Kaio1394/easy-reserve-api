@@ -968,8 +968,8 @@ public class ChatbotServiceImpl implements ChatbotService {
         if (targetRole == Role.SUPER_ADMIN || targetRole == Role.OWNER) {
             return Map.of("success", false, "error", "Não é permitido cadastrar usuários com perfil OWNER ou SUPER_ADMIN.");
         }
-        if (currentUser.getRole() == Role.ADMIN && targetRole != Role.COMMON) {
-            return Map.of("success", false, "error", "Como ADMIN, você pode cadastrar apenas usuários comuns (COMMON). Não é permitido criar outros usuários ADMIN ou OWNER.");
+        if (currentUser.getRole() == Role.ADMIN && targetRole != Role.COMMON && targetRole != Role.PORTARIA) {
+            return Map.of("success", false, "error", "Como ADMIN, você pode cadastrar apenas usuários COMMON ou PORTARIA. Não é permitido criar outros usuários ADMIN ou OWNER.");
         }
 
         try {

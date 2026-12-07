@@ -3,6 +3,7 @@ package br.com.easyreserve.features.workspace.controller;
 import br.com.easyreserve.features.workspace.dto.WorkspaceCreateDto;
 import br.com.easyreserve.features.workspace.dto.WorkspaceDeleteDto;
 import br.com.easyreserve.features.workspace.dto.WorkspaceGetDto;
+import br.com.easyreserve.features.workspace.dto.WorkspaceKeySettingsDto;
 import br.com.easyreserve.features.workspace.dto.WorkspaceUpdateDto;
 import br.com.easyreserve.features.workspace.service.WorkspaceService;
 import jakarta.validation.Valid;
@@ -32,6 +33,16 @@ public class WorkspaceController {
     public ResponseEntity<List<WorkspaceGetDto>> findAll() {
         List<WorkspaceGetDto> response = workspaceService.findAll();
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/current")
+    public ResponseEntity<WorkspaceGetDto> getCurrent() {
+        return ResponseEntity.ok(workspaceService.getCurrentWorkspace());
+    }
+
+    @PutMapping("/key-settings")
+    public ResponseEntity<WorkspaceGetDto> updateKeySettings(@RequestBody WorkspaceKeySettingsDto dto) {
+        return ResponseEntity.ok(workspaceService.updateCurrentKeySettings(dto));
     }
 
     @PutMapping

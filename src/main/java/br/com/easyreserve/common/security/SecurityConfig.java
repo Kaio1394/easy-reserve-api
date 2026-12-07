@@ -64,10 +64,10 @@ public class SecurityConfig {
                                 "/api/v1/workspace-modules/**"
                         ).permitAll()
 
-                        // Edição do próprio perfil: permitido para COMMON, ADMIN e OWNER
+                        // Edição do próprio perfil: permitido para COMMON, PORTARIA, ADMIN e OWNER
                         .requestMatchers(HttpMethod.PUT,
                                 "/api/v1/users/profile"
-                        ).hasAnyRole("COMMON", "ADMIN", "OWNER")
+                        ).hasAnyRole("COMMON", "PORTARIA", "ADMIN", "OWNER")
 
                         // Painel Global de Administração da Plataforma (exclusivo SUPER_ADMIN)
                         .requestMatchers("/api/v1/admin/**")
@@ -75,9 +75,9 @@ public class SecurityConfig {
 
                         // Reporte de Bugs: qualquer usuário autenticado pode enviar (POST)
                         .requestMatchers(HttpMethod.POST, "/api/v1/bug-reports", "/api/v1/bug-reports/**")
-                        .hasAnyRole("COMMON", "ADMIN", "OWNER", "SUPER_ADMIN")
+                        .hasAnyRole("COMMON", "PORTARIA", "ADMIN", "OWNER", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/bug-reports/mine")
-                        .hasAnyRole("COMMON", "ADMIN", "OWNER", "SUPER_ADMIN")
+                        .hasAnyRole("COMMON", "PORTARIA", "ADMIN", "OWNER", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/bug-reports", "/api/v1/bug-reports/**")
                         .hasRole("SUPER_ADMIN")
 
@@ -128,12 +128,23 @@ public class SecurityConfig {
                                 "/api/v1/keys/**"
                         ).hasAnyRole("ADMIN", "OWNER")
 
-                        // Reservas de Ambientes, Histórico e Assistente Virtual (Chatbot): COMMON, ADMIN e OWNER
-                        .requestMatchers(
+                        // Balcão de Portaria (Retirada/Devolução de Chaves e Scan QR): PORTARIA, ADMIN e OWNER
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/reservations/*/pickup",
+                                "/api/v1/reservations/*/return"
+                        ).hasAnyRole("PORTARIA", "ADMIN", "OWNER")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/keys/*/scan",
                                 "/api/v1/reservations",
                                 "/api/v1/reservations/**",
                                 "/api/v1/reservation-histories",
-                                "/api/v1/reservation-histories/**",
+                                "/api/v1/reservation-histories/**"
+                        ).hasAnyRole("COMMON", "PORTARIA", "ADMIN", "OWNER")
+
+                        // Reservas de Ambientes (POST/PUT/DELETE) e Assistente Virtual (Chatbot): COMMON, ADMIN e OWNER
+                        .requestMatchers(
+                                "/api/v1/reservations",
+                                "/api/v1/reservations/**",
                                 "/api/v1/chatbot",
                                 "/api/v1/chatbot/**"
                         )

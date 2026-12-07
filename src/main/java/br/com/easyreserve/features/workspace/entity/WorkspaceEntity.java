@@ -29,6 +29,16 @@ public class WorkspaceEntity extends BaseEntity {
     @Column(nullable = false)
     private Boolean active = true;
 
+    @Column(name = "key_control_mode", nullable = false, length = 30)
+    private String keyControlMode = "AUTOMATIC";
+
+    @Column(name = "require_pickup_pin", nullable = false)
+    private Boolean requirePickupPin = false;
+
+    public boolean isReceptionMode() {
+        return "RECEPTION".equalsIgnoreCase(this.keyControlMode);
+    }
+
     @OneToMany(mappedBy = "workspace")
     private List<UserEntity> users = new ArrayList<>();
 

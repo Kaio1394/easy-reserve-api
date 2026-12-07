@@ -15,7 +15,18 @@ public interface EmailService {
             LocalDateTime startTime,
             LocalDateTime endTime,
             String purpose,
-            boolean isOngoingNow
+            boolean isOngoingNow,
+            String pickupPin
+    );
+
+    void sendOverdueKeyAlert(
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDateTime startTime,
+            LocalDateTime endTime
     );
 
     void sendReservationCancellation(

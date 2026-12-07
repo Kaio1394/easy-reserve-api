@@ -9,6 +9,7 @@ import br.com.easyreserve.features.key.dto.KeyUpdateDto;
 import br.com.easyreserve.features.key.entity.KeyEntity;
 import br.com.easyreserve.features.key.repository.KeyRepository;
 import br.com.easyreserve.features.reservation.entity.ReservationEntity;
+import br.com.easyreserve.features.reservation.enums.KeyCustodyStatus;
 import br.com.easyreserve.features.reservation.enums.ReservationStatus;
 import br.com.easyreserve.features.reservation.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
@@ -74,16 +75,30 @@ public class KeyServiceImpl implements KeyService {
                 : keyRepository.findAllWithDetails();
 
         for (KeyEntity key : keys) {
-            boolean inUseNow = allReservations.stream()
-                    .filter(r -> Boolean.TRUE.equals(r.getActive())
-                            && r.getStatus() == ReservationStatus.ACTIVE
-                            && r.getKey() != null
-                            && r.getKey().getId().equals(key.getId()))
-                    .anyMatch(r -> {
-                        LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
-                        LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
-                        return !now.isBefore(start) && now.isBefore(end);
-                    });
+            boolean receptionMode = key.getEnvironment() != null
+                    && key.getEnvironment().getWorkspace() != null
+                    && key.getEnvironment().getWorkspace().isReceptionMode();
+            boolean inUseNow;
+            if (receptionMode) {
+                inUseNow = allReservations.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getActive())
+                                && r.getStatus() == ReservationStatus.ACTIVE
+                                && r.getKey() != null
+                                && r.getKey().getId().equals(key.getId()))
+                        .anyMatch(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                                || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE);
+            } else {
+                inUseNow = allReservations.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getActive())
+                                && r.getStatus() == ReservationStatus.ACTIVE
+                                && r.getKey() != null
+                                && r.getKey().getId().equals(key.getId()))
+                        .anyMatch(r -> {
+                            LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
+                            LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
+                            return !now.isBefore(start) && now.isBefore(end);
+                        });
+            }
 
             boolean expectedAvailable = !inUseNow;
             if (expectedAvailable != Boolean.TRUE.equals(key.getAvailable())) {
@@ -145,11 +160,15 @@ public class KeyServiceImpl implements KeyService {
 
         // Disponibilidade é sempre sincronizada automaticamente com base nas reservas ativas no momento
         if (Boolean.TRUE.equals(entity.getActive())) {
+            boolean receptionMode = entity.getEnvironment() != null
+                    && entity.getEnvironment().getWorkspace() != null
+                    && entity.getEnvironment().getWorkspace().isReceptionMode();
             LocalDateTime now = LocalDateTime.now();
-            boolean inUseNow = reservationRepository
-                    .findActiveByKeyId(entity.getId(), ReservationStatus.ACTIVE)
-                    .stream()
-                    .anyMatch(r -> {
+            List<ReservationEntity> activeForKey = reservationRepository.findActiveByKeyId(entity.getId(), ReservationStatus.ACTIVE);
+            boolean inUseNow = receptionMode
+                    ? activeForKey.stream().anyMatch(r -> r.getKeyCustodyStatus() == KeyCustodyStatus.PICKED_UP
+                            || r.getKeyCustodyStatus() == KeyCustodyStatus.OVERDUE)
+                    : activeForKey.stream().anyMatch(r -> {
                         LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
                         LocalDateTime end = r.getEndTime() != null ? r.getEndTime() : start.plusHours(1);
                         return !now.isBefore(start) && now.isBefore(end);

@@ -10,6 +10,8 @@ public record WorkspaceGetDto(
         String name,
         String slug,
         Boolean active,
+        String keyControlMode,
+        Boolean requirePickupPin,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -22,6 +24,8 @@ public record WorkspaceGetDto(
                 entity.getName(),
                 entity.getSlug(),
                 entity.getActive(),
+                entity.getKeyControlMode() != null ? entity.getKeyControlMode() : "AUTOMATIC",
+                Boolean.TRUE.equals(entity.getRequirePickupPin()),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );
