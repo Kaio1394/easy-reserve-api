@@ -885,8 +885,8 @@ public class ChatbotServiceImpl implements ChatbotService {
     }
 
     private Object toolListUsers(UserEntity currentUser) {
-        if (!isOwner(currentUser)) {
-            return Map.of("success", false, "error", "Apenas o proprietário (OWNER) da unidade pode consultar a lista de usuários pelo chat.");
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem consultar a lista de usuários pelo chat.");
         }
         List<Map<String, Object>> users = userService.findAll().stream()
                 .map(u -> {
@@ -904,8 +904,8 @@ public class ChatbotServiceImpl implements ChatbotService {
     }
 
     private Object toolCreateUser(JsonNode args, UserEntity currentUser, UUID workspaceId) {
-        if (!isOwner(currentUser)) {
-            return Map.of("success", false, "error", "Apenas o proprietário (OWNER) da unidade pode cadastrar novos usuários.");
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem cadastrar novos usuários.");
         }
 
         String name = args.path("name").asText("").trim();
@@ -927,10 +927,13 @@ public class ChatbotServiceImpl implements ChatbotService {
         try {
             targetRole = Role.valueOf(roleStr);
         } catch (IllegalArgumentException e) {
-            return Map.of("success", false, "error", "Perfil inválido: '" + roleStr + "'. Use COMMON, ADMIN ou OWNER.");
+            return Map.of("success", false, "error", "Perfil inválido: '" + roleStr + "'. Use COMMON" + (isOwner(currentUser) ? " ou ADMIN." : "."));
         }
-        if (targetRole == Role.SUPER_ADMIN) {
-            return Map.of("success", false, "error", "Não é permitido criar contas SUPER_ADMIN pelo chat. Use COMMON, ADMIN ou OWNER.");
+        if (targetRole == Role.SUPER_ADMIN || targetRole == Role.OWNER) {
+            return Map.of("success", false, "error", "Não é permitido cadastrar usuários com perfil OWNER ou SUPER_ADMIN.");
+        }
+        if (currentUser.getRole() == Role.ADMIN && targetRole != Role.COMMON) {
+            return Map.of("success", false, "error", "Como ADMIN, você pode cadastrar apenas usuários comuns (COMMON). Não é permitido criar outros usuários ADMIN ou OWNER.");
         }
 
         try {
@@ -1019,24 +1022,32 @@ public class ChatbotServiceImpl implements ChatbotService {
                     8. Associar/vincular elementos a um ambiente existente (`associar_elemento_ambiente`).
                     9. Cadastrar chaves vinculadas a um ambiente (`criar_chave`).
                     """);
-        }
-        if (canManageUsers) {
-            extraCapabilities.append("""
-                    10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários (`criar_usuario`) com perfil COMMON, ADMIN ou OWNER.
-                    """);
+            if (canManageUsers) {
+                extraCapabilities.append("""
+                        10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários (`criar_usuario`) com perfil COMMON ou ADMIN (nunca OWNER).
+                        """);
+            } else {
+                extraCapabilities.append("""
+                        10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários comuns (`criar_usuario`, exclusivamente com perfil COMMON — não é permitido criar ADMIN nem OWNER).
+                        """);
+            }
         }
 
         StringBuilder extraRules = new StringBuilder();
         if (canManageSpaces) {
             extraRules.append("""
-                    - O usuário autenticado tem permissão administrativa para cadastrar ambientes, elementos, associações e chaves. Quando ele pedir várias ações em uma única mensagem (ex.: criar um ambiente, criar um elemento e associá-lo ao ambiente), execute TODAS as ferramentas necessárias em sequência!
+                    - O usuário autenticado tem permissão administrativa para cadastrar ambientes, elementos, associações, chaves e usuários da unidade. Quando ele pedir várias ações em uma única mensagem (ex.: criar um ambiente, criar um elemento e associá-lo ao ambiente), execute TODAS as ferramentas necessárias em sequência!
                     - Ao criar um ambiente sem capacidade ou descrição informadas, crie diretamente com os dados fornecidos (não bloqueie pedindo campos opcionais).
                     """);
-        }
-        if (canManageUsers) {
-            extraRules.append("""
-                    - Como o usuário é OWNER, ele também pode cadastrar novos usuários via `criar_usuario`. Os campos obrigatórios são: nome, login (username), e-mail e senha inicial (mínimo 6 caracteres) + perfil (COMMON, ADMIN ou OWNER; se não informar o perfil, pergunte ou assuma COMMON se ele indicar "usuário comum"). Se faltar algum campo obrigatório (como e-mail ou senha inicial), pergunte de forma objetiva antes de chamar `criar_usuario`.
-                    """);
+            if (canManageUsers) {
+                extraRules.append("""
+                        - Como o usuário é OWNER, ele pode cadastrar novos usuários (`criar_usuario`) com perfil COMMON ou ADMIN (nunca OWNER nem SUPER_ADMIN). Campos obrigatórios: nome, login (username), e-mail e senha inicial (mínimo 6 caracteres). Se faltar algum campo obrigatório, pergunte de forma objetiva antes de chamar `criar_usuario`.
+                        """);
+            } else {
+                extraRules.append("""
+                        - Como o usuário é ADMIN, ele pode cadastrar novos usuários (`criar_usuario`) APENAS com perfil COMMON — recuse educadamente caso peça para criar outro ADMIN ou um OWNER. Campos obrigatórios: nome, login (username), e-mail e senha inicial (mínimo 6 caracteres). Se faltar algum campo obrigatório, pergunte de forma objetiva antes de chamar `criar_usuario`.
+                        """);
+            }
         }
 
         return """
@@ -1187,26 +1198,26 @@ public class ChatbotServiceImpl implements ChatbotService {
                     ),
                     List.of("environmentName", "code")
             ));
-        }
-
-        // Ferramentas exclusivas para OWNER (gestão de usuários da unidade)
-        if (isOwner(currentUser)) {
             declarations.add(buildDeclaration(
                     "listar_usuarios",
-                    "Lista os usuários ativos cadastrados na unidade atual (exclusivo OWNER).",
+                    "Lista os usuários ativos cadastrados na unidade atual.",
                     Map.of(),
                     List.of()
             ));
 
             declarations.add(buildDeclaration(
                     "criar_usuario",
-                    "Cadastra um novo usuário na unidade atual com perfil COMMON, ADMIN ou OWNER (exclusivo OWNER).",
+                    isOwner(currentUser)
+                            ? "Cadastra um novo usuário na unidade atual com perfil COMMON ou ADMIN (não permite criar OWNER)."
+                            : "Cadastra um novo usuário comum (COMMON) na unidade atual (ADMIN não pode criar ADMIN nem OWNER).",
                     Map.of(
                             "name", prop("STRING", "Nome completo do usuário."),
                             "username", prop("STRING", "Login/nome de usuário único (sem espaços)."),
                             "email", prop("STRING", "Endereço de e-mail válido do usuário."),
                             "password", prop("STRING", "Senha inicial do usuário (mínimo 6 caracteres)."),
-                            "role", prop("STRING", "Perfil do usuário: COMMON, ADMIN ou OWNER (padrão COMMON)."),
+                            "role", prop("STRING", isOwner(currentUser)
+                                    ? "Perfil do usuário: COMMON ou ADMIN (padrão COMMON; OWNER não é permitido)."
+                                    : "Perfil do usuário: somente COMMON."),
                             "phone", prop("STRING", "Telefone opcional do usuário."),
                             "cpf", prop("STRING", "CPF opcional do usuário.")
                     ),

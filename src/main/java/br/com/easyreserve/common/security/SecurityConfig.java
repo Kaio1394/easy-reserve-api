@@ -81,21 +81,26 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/bug-reports", "/api/v1/bug-reports/**")
                         .hasRole("SUPER_ADMIN")
 
-                        // Gerenciamento de Usuários, Workspaces e Módulos (POST, PUT, DELETE): exclusivo OWNER / SUPER_ADMIN
+                        // Gerenciamento de Usuários: ADMIN (somente COMMON) e OWNER (COMMON e ADMIN) — regras detalhadas no UserServiceImpl
+                        .requestMatchers(HttpMethod.POST, "/api/v1/users", "/api/v1/users/**")
+                        .hasAnyRole("ADMIN", "OWNER")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users", "/api/v1/users/**")
+                        .hasAnyRole("ADMIN", "OWNER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/users", "/api/v1/users/**")
+                        .hasAnyRole("ADMIN", "OWNER")
+
+                        // Gerenciamento de Workspaces e Módulos (POST, PUT, DELETE): exclusivo OWNER
                         .requestMatchers(HttpMethod.POST,
-                                "/api/v1/users/**",
                                 "/api/v1/workspaces/**",
                                 "/api/v1/modules/**",
                                 "/api/v1/workspace-modules/**"
                         ).hasRole("OWNER")
                         .requestMatchers(HttpMethod.PUT,
-                                "/api/v1/users/**",
                                 "/api/v1/workspaces/**",
                                 "/api/v1/modules/**",
                                 "/api/v1/workspace-modules/**"
                         ).hasRole("OWNER")
                         .requestMatchers(HttpMethod.DELETE,
-                                "/api/v1/users/**",
                                 "/api/v1/workspaces/**",
                                 "/api/v1/modules/**",
                                 "/api/v1/workspace-modules/**"

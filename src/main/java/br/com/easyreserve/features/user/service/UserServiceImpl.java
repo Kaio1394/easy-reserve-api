@@ -10,9 +10,11 @@ import br.com.easyreserve.features.user.dto.UserGetDto;
 import br.com.easyreserve.features.user.dto.UserProfileUpdateDto;
 import br.com.easyreserve.features.user.dto.UserUpdateDto;
 import br.com.easyreserve.features.user.entity.UserEntity;
+import br.com.easyreserve.features.user.enums.Role;
 import br.com.easyreserve.features.user.repository.UserRepository;
 import br.com.easyreserve.features.workspace.entity.WorkspaceEntity;
 import br.com.easyreserve.features.workspace.repository.WorkspaceRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserGetDto add(UserCreateDto userCreateDto) {
         SecurityUtils.assertSameWorkspace(userCreateDto.workspaceId());
+        assertCanCreateRole(userCreateDto.role());
 
         if (userRepository.findUserByUsername(userCreateDto.username()).isPresent()) {
             throw new UserAlreadyExistsException(userCreateDto.username());
@@ -87,6 +90,8 @@ public class UserServiceImpl implements UserService {
         UserEntity uEntity = userRepository.findByIdWithWorkspace(userDeleteDto.id())
                 .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
         SecurityUtils.assertSameWorkspace(uEntity.getWorkspace().getId());
+        assertCanManageExistingUser(uEntity, null, true);
+
         // Soft Delete: desativa o usuário preservando histórico de auditoria
         uEntity.setActive(Boolean.FALSE);
         userRepository.save(uEntity);
@@ -98,6 +103,7 @@ public class UserServiceImpl implements UserService {
         UserEntity uEntity = userRepository.findByIdWithWorkspace(userUpdateDto.id())
                 .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
         SecurityUtils.assertSameWorkspace(uEntity.getWorkspace().getId());
+        assertCanManageExistingUser(uEntity, userUpdateDto.role(), false);
 
         if (userUpdateDto.name() != null && !userUpdateDto.name().isBlank()) {
             uEntity.setName(userUpdateDto.name());
@@ -170,5 +176,68 @@ public class UserServiceImpl implements UserService {
 
         uEntity = userRepository.save(uEntity);
         return UserGetDto.fromEntity(uEntity);
+    }
+
+    private void assertCanCreateRole(Role targetRole) {
+        if (targetRole == null) {
+            throw new IllegalArgumentException("O perfil (role) é obrigatório.");
+        }
+        if (targetRole == Role.SUPER_ADMIN || targetRole == Role.OWNER) {
+            throw new AccessDeniedException(
+                    "Não é permitido cadastrar usuários com perfil OWNER ou SUPER_ADMIN."
+            );
+        }
+        UserEntity actor = SecurityUtils.getCurrentUser().orElse(null);
+        if (actor == null) {
+            return;
+        }
+        if (actor.getRole() == Role.ADMIN && targetRole != Role.COMMON) {
+            throw new AccessDeniedException(
+                    "Administradores (ADMIN) podem cadastrar apenas usuários COMMON. Não é permitido criar outros usuários ADMIN ou OWNER."
+            );
+        }
+        if (actor.getRole() == Role.COMMON) {
+            throw new AccessDeniedException("Usuários comuns não têm permissão para cadastrar usuários.");
+        }
+    }
+
+    private void assertCanManageExistingUser(UserEntity targetUser, Role newRole, boolean isDelete) {
+        UserEntity actor = SecurityUtils.getCurrentUser().orElse(null);
+        if (actor == null) {
+            return;
+        }
+        if (targetUser.getRole() == Role.SUPER_ADMIN) {
+            throw new AccessDeniedException("Não é permitido alterar ou remover um Administrador Global.");
+        }
+        boolean isSelf = actor.getId() != null && actor.getId().equals(targetUser.getId());
+        if (isDelete && isSelf) {
+            throw new AccessDeniedException("Não é permitido excluir a própria conta.");
+        }
+        if (isDelete && targetUser.getRole() == Role.OWNER) {
+            throw new AccessDeniedException("Não é permitido remover o proprietário (OWNER) da unidade.");
+        }
+        if (actor.getRole() == Role.ADMIN) {
+            if (targetUser.getRole() != Role.COMMON) {
+                throw new AccessDeniedException(
+                        "Administradores (ADMIN) só podem gerenciar usuários com perfil COMMON (não é permitido alterar ou remover ADMIN ou OWNER)."
+                );
+            }
+            if (newRole != null && newRole != Role.COMMON) {
+                throw new AccessDeniedException(
+                        "Administradores (ADMIN) não podem promover usuários para ADMIN ou OWNER."
+                );
+            }
+        } else if (actor.getRole() == Role.OWNER) {
+            if (!isSelf && targetUser.getRole() == Role.OWNER) {
+                throw new AccessDeniedException("Não é permitido alterar outro proprietário (OWNER).");
+            }
+            if (newRole == Role.SUPER_ADMIN || (newRole == Role.OWNER && !isSelf)) {
+                throw new AccessDeniedException(
+                        "Não é permitido atribuir o perfil OWNER ou SUPER_ADMIN a outro usuário."
+                );
+            }
+        } else if (actor.getRole() == Role.COMMON) {
+            throw new AccessDeniedException("Usuários comuns não têm permissão para gerenciar outros usuários.");
+        }
     }
 }
