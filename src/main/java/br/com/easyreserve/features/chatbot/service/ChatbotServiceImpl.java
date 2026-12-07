@@ -5,12 +5,15 @@ import br.com.easyreserve.features.chatbot.dto.ChatMessageDto;
 import br.com.easyreserve.features.chatbot.dto.ChatRequestDto;
 import br.com.easyreserve.features.chatbot.dto.ChatResponseDto;
 import br.com.easyreserve.features.chatbot.dto.ChatbotStatusDto;
+import br.com.easyreserve.features.environment.dto.EnvironmentCreateDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentGetDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentRecommendationItemDto;
 import br.com.easyreserve.features.environment.dto.EnvironmentRecommendationRequestDto;
 import br.com.easyreserve.features.environment.service.EnvironmentService;
+import br.com.easyreserve.features.environment_resources.dto.EnvironmentResourceCreateDto;
 import br.com.easyreserve.features.environment_resources.dto.EnvironmentResourceGetDto;
 import br.com.easyreserve.features.environment_resources.service.EnvironmentResourceService;
+import br.com.easyreserve.features.key.dto.KeyCreateDto;
 import br.com.easyreserve.features.key.dto.KeyGetDto;
 import br.com.easyreserve.features.key.service.KeyService;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
@@ -18,8 +21,11 @@ import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
 import br.com.easyreserve.features.reservation.dto.ReservationUpdateDto;
 import br.com.easyreserve.features.reservation.enums.ReservationStatus;
 import br.com.easyreserve.features.reservation.service.ReservationService;
+import br.com.easyreserve.features.user.dto.UserCreateDto;
+import br.com.easyreserve.features.user.dto.UserGetDto;
 import br.com.easyreserve.features.user.entity.UserEntity;
 import br.com.easyreserve.features.user.enums.Role;
+import br.com.easyreserve.features.user.service.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -50,13 +56,14 @@ public class ChatbotServiceImpl implements ChatbotService {
     private static final DateTimeFormatter BR_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final DateTimeFormatter BR_TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final Locale PT_BR = new Locale("pt", "BR");
-    private static final int MAX_TOOL_ROUNDS = 6;
+    private static final int MAX_TOOL_ROUNDS = 8;
     private static final int MAX_HISTORY_MESSAGES = 10;
 
     private final EnvironmentService environmentService;
     private final EnvironmentResourceService environmentResourceService;
     private final KeyService keyService;
     private final ReservationService reservationService;
+    private final UserService userService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
@@ -76,11 +83,13 @@ public class ChatbotServiceImpl implements ChatbotService {
                               EnvironmentResourceService environmentResourceService,
                               KeyService keyService,
                               ReservationService reservationService,
+                              UserService userService,
                               ObjectMapper objectMapper) {
         this.environmentService = environmentService;
         this.environmentResourceService = environmentResourceService;
         this.keyService = keyService;
         this.reservationService = reservationService;
+        this.userService = userService;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
@@ -134,7 +143,7 @@ public class ChatbotServiceImpl implements ChatbotService {
         contents.add(userTurn);
 
         String systemPrompt = buildSystemPrompt(currentUser, workspaceName);
-        ArrayNode toolsNode = buildToolDeclarations();
+        ArrayNode toolsNode = buildToolDeclarations(currentUser);
 
         for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             JsonNode responseJson = callGemini(systemPrompt, contents, toolsNode);
@@ -353,6 +362,47 @@ public class ChatbotServiceImpl implements ChatbotService {
                     Object res = toolCancelReservation(args);
                     if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
                         actionsExecuted.add("Reserva cancelada");
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "criar_ambiente" -> {
+                    Object res = toolCreateEnvironment(args, currentUser, workspaceId);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Ambiente criado: " + map.get("name"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "criar_elemento" -> {
+                    Object res = toolCreateCatalogResource(args, currentUser, workspaceId);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Elemento criado: " + map.get("name"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "associar_elemento_ambiente" -> {
+                    Object res = toolAssociateResourceToEnvironment(args, currentUser, workspaceId);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Elemento associado: " + map.get("resourceName") + " -> " + map.get("environmentName"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "criar_chave" -> {
+                    Object res = toolCreateKey(args, currentUser);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Chave criada: " + map.get("code"));
+                        dataChanged[0] = true;
+                    }
+                    yield res;
+                }
+                case "listar_usuarios" -> toolListUsers(currentUser);
+                case "criar_usuario" -> {
+                    Object res = toolCreateUser(args, currentUser, workspaceId);
+                    if (res instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("success"))) {
+                        actionsExecuted.add("Usuário criado: " + map.get("username"));
                         dataChanged[0] = true;
                     }
                     yield res;
@@ -683,6 +733,233 @@ public class ChatbotServiceImpl implements ChatbotService {
         );
     }
 
+    private boolean isAdminOrOwner(UserEntity user) {
+        return user != null && (user.getRole() == Role.ADMIN || user.getRole() == Role.OWNER);
+    }
+
+    private boolean isOwner(UserEntity user) {
+        return user != null && user.getRole() == Role.OWNER;
+    }
+
+    private Object toolCreateEnvironment(JsonNode args, UserEntity currentUser, UUID workspaceId) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem cadastrar ambientes.");
+        }
+        String name = args.path("name").asText("").trim();
+        if (name.isBlank()) {
+            return Map.of("success", false, "error", "Informe o nome do ambiente a ser cadastrado.");
+        }
+        String description = args.path("description").asText("").trim();
+        if (description.isBlank()) {
+            description = null;
+        }
+        Integer capacity = null;
+        if (args.has("capacity") && !args.get("capacity").isNull() && args.get("capacity").asInt(0) > 0) {
+            capacity = args.get("capacity").asInt();
+        }
+
+        EnvironmentGetDto created = environmentService.add(
+                new EnvironmentCreateDto(workspaceId, name, description, capacity)
+        );
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("environmentId", created.id().toString());
+        resp.put("name", created.name());
+        resp.put("capacity", created.capacity());
+        resp.put("description", created.description() != null ? created.description() : "");
+        return resp;
+    }
+
+    private Object toolCreateCatalogResource(JsonNode args, UserEntity currentUser, UUID workspaceId) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem cadastrar elementos no catálogo.");
+        }
+        String name = args.path("name").asText("").trim();
+        if (name.isBlank()) {
+            return Map.of("success", false, "error", "Informe o nome do elemento/recurso.");
+        }
+        Double weight = args.has("weight") && !args.get("weight").isNull() && args.get("weight").asDouble(0) > 0
+                ? args.get("weight").asDouble()
+                : 1.0;
+
+        try {
+            EnvironmentResourceGetDto created = environmentResourceService.add(
+                    new EnvironmentResourceCreateDto(workspaceId, null, name, null, weight, true)
+            );
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("resourceId", created.id().toString());
+            resp.put("name", created.name());
+            resp.put("weight", created.weight());
+            resp.put("alreadyExisted", false);
+            return resp;
+        } catch (RuntimeException ex) {
+            if (ex.getMessage() != null && ex.getMessage().toLowerCase().contains("já está cadastrado")) {
+                Map<String, Object> resp = new LinkedHashMap<>();
+                resp.put("success", true);
+                resp.put("name", name);
+                resp.put("alreadyExisted", true);
+                resp.put("message", ex.getMessage() + " Ele já pode ser associado normalmente a qualquer ambiente.");
+                return resp;
+            }
+            throw ex;
+        }
+    }
+
+    private Object toolAssociateResourceToEnvironment(JsonNode args, UserEntity currentUser, UUID workspaceId) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem associar elementos a ambientes.");
+        }
+        String envQuery = args.path("environmentId").asText("");
+        if (envQuery.isBlank()) {
+            envQuery = args.path("environmentName").asText("");
+        }
+        String resourceName = args.path("resourceName").asText(args.path("name").asText("")).trim();
+        if (envQuery.isBlank() || resourceName.isBlank()) {
+            return Map.of("success", false, "error", "Informe o nome do ambiente e o nome do elemento/recurso a associar.");
+        }
+
+        List<EnvironmentGetDto> allEnvs = environmentService.findAll();
+        EnvironmentGetDto env = findEnvironmentByIdOrName(allEnvs, envQuery);
+        if (env == null) {
+            return Map.of(
+                    "success", false,
+                    "error", "Ambiente não encontrado: '" + envQuery + "'.",
+                    "availableEnvironments", allEnvs.stream().map(EnvironmentGetDto::name).toList()
+            );
+        }
+
+        Integer quantity = args.has("quantity") && !args.get("quantity").isNull() && args.get("quantity").asInt(0) > 0
+                ? args.get("quantity").asInt()
+                : 1;
+        Double weight = args.has("weight") && !args.get("weight").isNull() && args.get("weight").asDouble(0) > 0
+                ? args.get("weight").asDouble()
+                : 1.0;
+        Boolean operational = !args.has("operational") || args.get("operational").isNull() || args.get("operational").asBoolean(true);
+
+        EnvironmentResourceGetDto linked = environmentResourceService.add(
+                new EnvironmentResourceCreateDto(workspaceId, env.id(), resourceName, quantity, weight, operational)
+        );
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("allocationId", linked.id().toString());
+        resp.put("environmentId", env.id().toString());
+        resp.put("environmentName", env.name());
+        resp.put("resourceName", linked.name());
+        resp.put("quantity", linked.quantity());
+        resp.put("operational", linked.operational());
+        return resp;
+    }
+
+    private Object toolCreateKey(JsonNode args, UserEntity currentUser) {
+        if (!isAdminOrOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas administradores (ADMIN) ou proprietários (OWNER) podem cadastrar chaves.");
+        }
+        String envQuery = args.path("environmentId").asText("");
+        if (envQuery.isBlank()) {
+            envQuery = args.path("environmentName").asText("");
+        }
+        String code = args.path("code").asText("").trim();
+        if (envQuery.isBlank() || code.isBlank()) {
+            return Map.of("success", false, "error", "Informe o ambiente e o código da chave a cadastrar.");
+        }
+
+        List<EnvironmentGetDto> allEnvs = environmentService.findAll();
+        EnvironmentGetDto env = findEnvironmentByIdOrName(allEnvs, envQuery);
+        if (env == null) {
+            return Map.of(
+                    "success", false,
+                    "error", "Ambiente não encontrado: '" + envQuery + "'.",
+                    "availableEnvironments", allEnvs.stream().map(EnvironmentGetDto::name).toList()
+            );
+        }
+
+        KeyGetDto created = keyService.add(new KeyCreateDto(env.id(), code));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("keyId", created.id().toString());
+        resp.put("code", created.code());
+        resp.put("environmentName", env.name());
+        resp.put("available", created.available());
+        return resp;
+    }
+
+    private Object toolListUsers(UserEntity currentUser) {
+        if (!isOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas o proprietário (OWNER) da unidade pode consultar a lista de usuários pelo chat.");
+        }
+        List<Map<String, Object>> users = userService.findAll().stream()
+                .map(u -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", u.id().toString());
+                    item.put("name", u.name());
+                    item.put("username", u.username());
+                    item.put("email", u.email());
+                    item.put("role", u.role() != null ? u.role().name() : "COMMON");
+                    item.put("phone", u.phone() != null ? u.phone() : "");
+                    return item;
+                })
+                .toList();
+        return Map.of("totalUsers", users.size(), "users", users);
+    }
+
+    private Object toolCreateUser(JsonNode args, UserEntity currentUser, UUID workspaceId) {
+        if (!isOwner(currentUser)) {
+            return Map.of("success", false, "error", "Apenas o proprietário (OWNER) da unidade pode cadastrar novos usuários.");
+        }
+
+        String name = args.path("name").asText("").trim();
+        String username = args.path("username").asText("").trim();
+        String email = args.path("email").asText("").trim();
+        String password = args.path("password").asText("");
+        String roleStr = args.path("role").asText("COMMON").trim().toUpperCase();
+        String phone = args.path("phone").asText("").trim();
+        String cpf = args.path("cpf").asText("").trim();
+
+        if (name.isBlank() || username.isBlank() || email.isBlank()) {
+            return Map.of("success", false, "error", "Para cadastrar um usuário, informe pelo menos: nome completo, login (username) e e-mail.");
+        }
+        if (password.length() < 6) {
+            return Map.of("success", false, "error", "Informe uma senha inicial com pelo menos 6 caracteres para o novo usuário.");
+        }
+
+        Role targetRole;
+        try {
+            targetRole = Role.valueOf(roleStr);
+        } catch (IllegalArgumentException e) {
+            return Map.of("success", false, "error", "Perfil inválido: '" + roleStr + "'. Use COMMON, ADMIN ou OWNER.");
+        }
+        if (targetRole == Role.SUPER_ADMIN) {
+            return Map.of("success", false, "error", "Não é permitido criar contas SUPER_ADMIN pelo chat. Use COMMON, ADMIN ou OWNER.");
+        }
+
+        try {
+            UserGetDto created = userService.add(new UserCreateDto(
+                    workspaceId,
+                    name,
+                    username,
+                    password,
+                    email,
+                    phone.isBlank() ? null : phone,
+                    cpf.isBlank() ? null : cpf,
+                    targetRole
+            ));
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("userId", created.id().toString());
+            resp.put("name", created.name());
+            resp.put("username", created.username());
+            resp.put("email", created.email());
+            resp.put("role", created.role().name());
+            resp.put("emailNotification", "E-mail de boas-vindas disparado para " + created.email());
+            return resp;
+        } catch (br.com.easyreserve.exception.UserAlreadyExistsException e) {
+            return Map.of("success", false, "error", "Já existe um usuário com o login '" + username + "'. Escolha outro username.");
+        } catch (br.com.easyreserve.exception.UserAlreadyExistWithEmailException e) {
+            return Map.of("success", false, "error", "Já existe um usuário cadastrado com o e-mail '" + email + "'.");
+        }
+    }
+
     private EnvironmentGetDto findEnvironmentByIdOrName(List<EnvironmentGetDto> envs, String query) {
         if (query == null || query.isBlank()) return null;
         String q = query.trim().toLowerCase();
@@ -731,35 +1008,68 @@ public class ChatbotServiceImpl implements ChatbotService {
     private String buildSystemPrompt(UserEntity user, String workspaceName) {
         LocalDateTime now = LocalDateTime.now();
         String dayOfWeek = now.getDayOfWeek().getDisplayName(TextStyle.FULL, PT_BR);
+        boolean canManageSpaces = isAdminOrOwner(user);
+        boolean canManageUsers = isOwner(user);
+
+        StringBuilder extraCapabilities = new StringBuilder();
+        if (canManageSpaces) {
+            extraCapabilities.append("""
+                    6. Cadastrar novos ambientes/salas (`criar_ambiente`).
+                    7. Cadastrar elementos/recursos no catálogo da unidade (`criar_elemento`).
+                    8. Associar/vincular elementos a um ambiente existente (`associar_elemento_ambiente`).
+                    9. Cadastrar chaves vinculadas a um ambiente (`criar_chave`).
+                    """);
+        }
+        if (canManageUsers) {
+            extraCapabilities.append("""
+                    10. Listar usuários da unidade (`listar_usuarios`) e cadastrar novos usuários (`criar_usuario`) com perfil COMMON, ADMIN ou OWNER.
+                    """);
+        }
+
+        StringBuilder extraRules = new StringBuilder();
+        if (canManageSpaces) {
+            extraRules.append("""
+                    - O usuário autenticado tem permissão administrativa para cadastrar ambientes, elementos, associações e chaves. Quando ele pedir várias ações em uma única mensagem (ex.: criar um ambiente, criar um elemento e associá-lo ao ambiente), execute TODAS as ferramentas necessárias em sequência!
+                    - Ao criar um ambiente sem capacidade ou descrição informadas, crie diretamente com os dados fornecidos (não bloqueie pedindo campos opcionais).
+                    """);
+        }
+        if (canManageUsers) {
+            extraRules.append("""
+                    - Como o usuário é OWNER, ele também pode cadastrar novos usuários via `criar_usuario`. Os campos obrigatórios são: nome, login (username), e-mail e senha inicial (mínimo 6 caracteres) + perfil (COMMON, ADMIN ou OWNER; se não informar o perfil, pergunte ou assuma COMMON se ele indicar "usuário comum"). Se faltar algum campo obrigatório (como e-mail ou senha inicial), pergunte de forma objetiva antes de chamar `criar_usuario`.
+                    """);
+        }
+
         return """
                 Você é o Assistente Virtual oficial do sistema **Reserva Fácil**, atendendo usuários da unidade "%s".
                 Data e hora atual no servidor (America/Sao_Paulo): %s (%s).
                 Usuário autenticado: %s (Perfil: %s).
 
-                SUAS CAPACIDADES (sempre use as ferramentas reais disponíveis — nunca invente salas, horários ou reservas):
+                SUAS CAPACIDADES (sempre use as ferramentas reais disponíveis — nunca invente salas, horários, cadastros ou reservas):
                 1. Consultar ambientes, capacidades, recursos e chaves cadastradas (`listar_ambientes`).
                 2. Verificar quando uma sala está ocupada ou livre em qualquer data/horário (`verificar_disponibilidade`).
                 3. Recomendar o melhor ambiente com base em recursos desejados, pesos configurados e capacidade (`recomendar_ambiente`).
                 4. Listar reservas ativas do usuário (`listar_minhas_reservas`).
                 5. Criar novas reservas (`criar_reserva`) e cancelar reservas (`cancelar_reserva`).
-
+                %s
                 REGRAS IMPORTANTES:
                 - Responda sempre em Português do Brasil, de forma clara, objetiva e amigável.
                 - Converta expressões como "hoje", "amanhã", "quarta-feira", "14h às 16h" usando a data/hora atual informada acima no formato ISO `YYYY-MM-DDTHH:mm`.
                 - Antes de chamar `criar_reserva`, certifique-se de saber: qual ambiente, data, hora de início e hora de término. Se o usuário já informou todos os dados e pediu explicitamente para reservar ou confirmou, execute `criar_reserva` imediatamente. Se faltar alguma informação (como o horário de término), pergunte de forma objetiva.
                 - Antes de chamar `cancelar_reserva`, primeiro consulte `listar_minhas_reservas` para obter o `reservationId` exato e confirme com o usuário se houver mais de uma reserva ativa.
-                - Quando uma reserva for criada ou cancelada com sucesso, informe os detalhes principais (ambiente, horário, código da chave) e avise que um e-mail automático foi enviado.
-                - Se o usuário perguntar algo fora do escopo de reservas e gestão de ambientes, redirecione gentilmente para como você pode ajudar com salas, horários e reservas.
+                - Quando uma reserva ou cadastro for realizado com sucesso, apresente um resumo claro do que foi criado.
+                %s- Se o usuário pedir alguma ação para a qual o perfil dele não tem permissão, explique gentilmente qual perfil é necessário.
                 """.formatted(
                 workspaceName,
                 now.format(BR_DATE_TIME),
                 dayOfWeek,
                 user.getName(),
-                user.getRole().name()
+                user.getRole().name(),
+                extraCapabilities.toString(),
+                extraRules.toString()
         );
     }
 
-    private ArrayNode buildToolDeclarations() {
+    private ArrayNode buildToolDeclarations(UserEntity currentUser) {
         ArrayNode toolsWrapper = objectMapper.createArrayNode();
         ObjectNode toolObj = objectMapper.createObjectNode();
         ArrayNode declarations = objectMapper.createArrayNode();
@@ -831,6 +1141,78 @@ public class ChatbotServiceImpl implements ChatbotService {
                 ),
                 List.of("reservationId")
         ));
+
+        // Ferramentas administrativas para ADMIN e OWNER
+        if (isAdminOrOwner(currentUser)) {
+            declarations.add(buildDeclaration(
+                    "criar_ambiente",
+                    "Cadastra um novo ambiente/sala na unidade atual.",
+                    Map.of(
+                            "name", prop("STRING", "Nome do ambiente/sala (ex: Bloco B - Sala 101)."),
+                            "description", prop("STRING", "Descrição opcional do ambiente."),
+                            "capacity", prop("INTEGER", "Capacidade máxima de pessoas (opcional, número positivo).")
+                    ),
+                    List.of("name")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "criar_elemento",
+                    "Cadastra um novo elemento/recurso no catálogo global da unidade (ex: Quadro branco, Projetor 4K).",
+                    Map.of(
+                            "name", prop("STRING", "Nome do elemento/recurso."),
+                            "weight", prop("NUMBER", "Peso de importância no motor de recomendação (opcional, padrão 1.0).")
+                    ),
+                    List.of("name")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "associar_elemento_ambiente",
+                    "Associa (aloca) um elemento/recurso a um ambiente específico. Se o elemento ainda não existir no catálogo, ele é criado automaticamente.",
+                    Map.of(
+                            "environmentName", prop("STRING", "Nome ou ID do ambiente de destino."),
+                            "resourceName", prop("STRING", "Nome do elemento/recurso a associar."),
+                            "quantity", prop("INTEGER", "Quantidade do elemento no ambiente (opcional, padrão 1)."),
+                            "weight", prop("NUMBER", "Peso do elemento caso precise ser criado no catálogo (opcional, padrão 1.0)."),
+                            "operational", prop("BOOLEAN", "Indica se o recurso está operacional (opcional, padrão true).")
+                    ),
+                    List.of("environmentName", "resourceName")
+            ));
+
+            declarations.add(buildDeclaration(
+                    "criar_chave",
+                    "Cadastra uma nova chave na portaria vinculada a um ambiente específico.",
+                    Map.of(
+                            "environmentName", prop("STRING", "Nome ou ID do ambiente ao qual a chave pertence."),
+                            "code", prop("STRING", "Código identificador da chave (ex: CH-101, Bloco-B-101).")
+                    ),
+                    List.of("environmentName", "code")
+            ));
+        }
+
+        // Ferramentas exclusivas para OWNER (gestão de usuários da unidade)
+        if (isOwner(currentUser)) {
+            declarations.add(buildDeclaration(
+                    "listar_usuarios",
+                    "Lista os usuários ativos cadastrados na unidade atual (exclusivo OWNER).",
+                    Map.of(),
+                    List.of()
+            ));
+
+            declarations.add(buildDeclaration(
+                    "criar_usuario",
+                    "Cadastra um novo usuário na unidade atual com perfil COMMON, ADMIN ou OWNER (exclusivo OWNER).",
+                    Map.of(
+                            "name", prop("STRING", "Nome completo do usuário."),
+                            "username", prop("STRING", "Login/nome de usuário único (sem espaços)."),
+                            "email", prop("STRING", "Endereço de e-mail válido do usuário."),
+                            "password", prop("STRING", "Senha inicial do usuário (mínimo 6 caracteres)."),
+                            "role", prop("STRING", "Perfil do usuário: COMMON, ADMIN ou OWNER (padrão COMMON)."),
+                            "phone", prop("STRING", "Telefone opcional do usuário."),
+                            "cpf", prop("STRING", "CPF opcional do usuário.")
+                    ),
+                    List.of("name", "username", "email", "password")
+            ));
+        }
 
         toolObj.set("functionDeclarations", declarations);
         toolsWrapper.add(toolObj);
