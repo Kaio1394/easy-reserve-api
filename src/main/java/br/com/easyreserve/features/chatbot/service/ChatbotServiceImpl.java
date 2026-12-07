@@ -66,6 +66,9 @@ public class ChatbotServiceImpl implements ChatbotService {
     @Value("${app.ai.gemini.model:gemini-2.5-flash}")
     private String model;
 
+    @Value("${app.ai.gemini.fallback-models:gemini-2.5-flash-lite,gemini-flash-latest}")
+    private String fallbackModels;
+
     @Value("${app.ai.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}")
     private String baseUrl;
 
@@ -231,33 +234,97 @@ public class ChatbotServiceImpl implements ChatbotService {
             genConfig.put("temperature", 0.2);
             payload.set("generationConfig", genConfig);
 
+            String requestBody = objectMapper.writeValueAsString(payload);
             String cleanBase = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-            String url = cleanBase + "/models/" + model + ":generateContent?key="
-                    + URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8);
+            String encodedKey = URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8);
 
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                    .build();
+            List<String> candidateModels = resolveCandidateModels();
+            int lastStatusCode = 0;
 
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() >= 400) {
-                log.error("Erro HTTP {} na API Gemini: {}", response.statusCode(), response.body());
-                if (response.statusCode() == 429) {
-                    throw new RuntimeException("O limite temporário de mensagens da IA foi atingido. Aguarde alguns segundos e tente novamente.");
+            for (int modelIdx = 0; modelIdx < candidateModels.size(); modelIdx++) {
+                String currentModel = candidateModels.get(modelIdx);
+                int maxAttempts = (modelIdx == 0) ? 2 : 1;
+
+                for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                    String url = cleanBase + "/models/" + currentModel + ":generateContent?key=" + encodedKey;
+                    HttpRequest httpRequest = HttpRequest.newBuilder()
+                            .uri(URI.create(url))
+                            .timeout(Duration.ofSeconds(30))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
+                            .build();
+
+                    HttpResponse<String> response = httpClient.send(
+                            httpRequest,
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+                    );
+                    lastStatusCode = response.statusCode();
+
+                    if (lastStatusCode < 400) {
+                        if (modelIdx > 0) {
+                            log.info("Chatbot respondeu usando modelo de fallback '{}'.", currentModel);
+                        }
+                        return objectMapper.readTree(response.body());
+                    }
+
+                    boolean transientError = lastStatusCode == 429
+                            || lastStatusCode == 500
+                            || lastStatusCode == 502
+                            || lastStatusCode == 503
+                            || lastStatusCode == 504;
+
+                    if (transientError) {
+                        log.warn("Modelo Gemini '{}' indisponível (HTTP {}, tentativa {}/{}): {}",
+                                currentModel, lastStatusCode, attempt, maxAttempts, response.body());
+                        if (attempt < maxAttempts) {
+                            Thread.sleep(1000L * attempt);
+                            continue;
+                        }
+                        // Tenta próximo modelo de fallback
+                        break;
+                    }
+
+                    log.error("Erro HTTP {} na API Gemini (modelo '{}'): {}", lastStatusCode, currentModel, response.body());
+                    throw new RuntimeException(
+                            "Não foi possível se comunicar com o assistente de IA no momento (HTTP " + lastStatusCode + ")."
+                    );
                 }
-                throw new RuntimeException("Não foi possível se comunicar com o assistente de IA no momento (HTTP " + response.statusCode() + ").");
             }
 
-            return objectMapper.readTree(response.body());
+            if (lastStatusCode == 429) {
+                throw new RuntimeException("O limite temporário de mensagens da IA foi atingido. Aguarde alguns segundos e tente novamente.");
+            }
+            if (lastStatusCode == 503) {
+                throw new RuntimeException("Os servidores de IA do Google estão com pico momentâneo de acessos. Aguarde alguns segundos e tente novamente.");
+            }
+            throw new RuntimeException("Não foi possível se comunicar com o assistente de IA no momento (HTTP " + lastStatusCode + ").");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Consulta ao assistente virtual interrompida. Tente novamente.");
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             log.error("Falha na comunicação com a API Gemini: {}", e.getMessage(), e);
             throw new RuntimeException("Erro ao consultar o assistente virtual. Tente novamente em instantes.");
         }
+    }
+
+    private List<String> resolveCandidateModels() {
+        LinkedHashSet<String> models = new LinkedHashSet<>();
+        if (model != null && !model.isBlank()) {
+            models.add(model.trim());
+        } else {
+            models.add("gemini-2.5-flash");
+        }
+        if (fallbackModels != null && !fallbackModels.isBlank()) {
+            for (String candidate : fallbackModels.split(",")) {
+                String trimmed = candidate.trim();
+                if (!trimmed.isEmpty()) {
+                    models.add(trimmed);
+                }
+            }
+        }
+        return new ArrayList<>(models);
     }
 
     private Object executeTool(
