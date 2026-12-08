@@ -215,15 +215,18 @@ public class ReservationServiceImpl implements ReservationService {
     public List<ReservationGetDto> findAll() {
         java.util.UUID wsId = br.com.easyreserve.common.security.SecurityUtils.getCurrentWorkspaceId();
         UserEntity current = SecurityUtils.getCurrentUser().orElse(null);
-        boolean isPortariaOnly = current != null && current.getRole() == Role.PORTARIA;
+        boolean isManager = current != null
+                && (current.getRole() == Role.OWNER || current.getRole() == Role.ADMIN);
         List<ReservationEntity> reservations = wsId != null
                 ? reservationRepository.findByWorkspaceId(wsId)
                 : reservationRepository.findAllWithDetails();
         return reservations.stream()
                 .filter(r -> Boolean.TRUE.equals(r.getActive()))
                 .map(r -> {
-                    boolean exposePin = !isPortariaOnly
-                            || (current != null && r.getUser() != null && current.getId().equals(r.getUser().getId()));
+                    boolean isOwnReservation = current != null
+                            && r.getUser() != null
+                            && current.getId().equals(r.getUser().getId());
+                    boolean exposePin = isManager || isOwnReservation;
                     return ReservationGetDto.fromEntity(r, exposePin);
                 })
                 .toList();
