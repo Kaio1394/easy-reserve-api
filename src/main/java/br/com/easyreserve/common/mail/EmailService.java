@@ -81,6 +81,21 @@ public interface EmailService {
             boolean isNewWorkspaceRegistration
     );
 
+    void sendPendingApprovalRegistrationEmail(
+            String recipientEmail,
+            String recipientName,
+            String username,
+            String workspaceName,
+            String workspaceSlug
+    );
+
+    void sendAccountApprovedEmail(
+            String recipientEmail,
+            String recipientName,
+            String username,
+            String workspaceName
+    );
+
     void sendPasswordResetEmail(
             String recipientEmail,
             String recipientName,

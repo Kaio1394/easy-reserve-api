@@ -604,6 +604,151 @@ public class EmailServiceImpl implements EmailService {
 
     @Async
     @Override
+    public void sendPendingApprovalRegistrationEmail(
+            String recipientEmail,
+            String recipientName,
+            String username,
+            String workspaceName,
+            String workspaceSlug
+    ) {
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#fffbeb;color:#b45309;border:1px solid #fde68a;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        CADASTRO RECEBIDO • AGUARDANDO APROVAÇÃO
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
+                <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#334155;">
+                    Recebemos a solicitação de credenciamento da unidade <strong>%s</strong> no sistema <strong>Reserva Fácil</strong>. Seu cadastro encontra-se atualmente com status <strong>aguardando aprovação do administrador global</strong>. Assim que for liberado, enviaremos um e-mail confirmando o acesso.
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s (<span style="font-family:monospace;">%s</span>)</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Usuário (Login)</td>
+                        <td style="padding:10px 14px;font-family:monospace;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#fffbeb;">
+                        <td style="padding:10px 14px;font-weight:700;color:#92400e;">Status Atual</td>
+                        <td style="padding:10px 14px;color:#b45309;font-weight:700;">Pendente de Aprovação do Administrador</td>
+                    </tr>
+                </table>
+                """.formatted(
+                escapeHtml(recipientName != null ? recipientName : "Usuário"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(workspaceSlug != null ? workspaceSlug : "—"),
+                escapeHtml(username != null ? username : "—")
+        );
+
+        String html = wrapBaseLayout("Solicitação de Acesso Recebida", contentHtml);
+        sendHtmlEmailWithOptionalIcs(
+                recipientEmail,
+                recipientName,
+                "Reserva Fácil — Cadastro recebido (aguardando aprovação do administrador)",
+                html,
+                "cadastro pendente de aprovação",
+                null,
+                null
+        );
+
+        String adminNotifyEmail = (supportSender != null && !supportSender.isBlank())
+                ? supportSender.trim()
+                : "suporte@lksystem.tech";
+        String adminHtml = wrapBaseLayout("Nova Solicitação de Aprovação — Super Admin", """
+                <p style="margin:0 0 14px;font-size:14px;color:#334155;">
+                    Um novo cadastro de unidade/gestor aguarda aprovação no Painel de Administração Global:
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s (%s)</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Solicitante</td>
+                        <td style="padding:9px 14px;border-bottom:1px solid #e2e8f0;">%s (@%s)</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:9px 14px;font-weight:700;color:#003366;">E-mail</td>
+                        <td style="padding:9px 14px;">%s</td>
+                    </tr>
+                </table>
+                """.formatted(
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(workspaceSlug != null ? workspaceSlug : "—"),
+                escapeHtml(recipientName != null ? recipientName : "—"),
+                escapeHtml(username != null ? username : "—"),
+                escapeHtml(recipientEmail != null ? recipientEmail : "—")
+        ));
+        sendHtmlEmailWithOptionalIcs(
+                adminNotifyEmail,
+                "Super Admin",
+                "[Aprovação Pendente] Novo cadastro: " + (workspaceName != null ? workspaceName : username),
+                adminHtml,
+                "alerta de aprovação pendente para admin",
+                null,
+                null
+        );
+    }
+
+    @Async
+    @Override
+    public void sendAccountApprovedEmail(
+            String recipientEmail,
+            String recipientName,
+            String username,
+            String workspaceName
+    ) {
+        String loginUrl = buildLoginUrl();
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        ACESSO APROVADO PELO ADMINISTRADOR
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
+                <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#334155;">
+                    Seu cadastro e a unidade <strong>%s</strong> foram <strong>aprovados pelo administrador</strong>! Seu acesso ao sistema <strong>Reserva Fácil</strong> já está liberado.
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;">Usuário (Login)</td>
+                        <td style="padding:10px 14px;font-family:monospace;font-weight:700;">%s</td>
+                    </tr>
+                </table>
+                <div style="margin:22px 0 14px;">
+                    <a href="%s" style="display:inline-block;background-color:#003366;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:11px 22px;border-radius:6px;">
+                        Acessar o Reserva Fácil Agora
+                    </a>
+                </div>
+                """.formatted(
+                escapeHtml(recipientName != null ? recipientName : "Usuário"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(username != null ? username : "—"),
+                escapeHtml(loginUrl)
+        );
+
+        String html = wrapBaseLayout("Acesso Aprovado e Liberado", contentHtml);
+        sendHtmlEmailWithOptionalIcs(
+                recipientEmail,
+                recipientName,
+                "Reserva Fácil — Seu cadastro foi aprovado! Acesso liberado",
+                html,
+                "aprovação de cadastro",
+                null,
+                null
+        );
+    }
+
+    @Async
+    @Override
     public void sendPasswordResetEmail(
             String recipientEmail,
             String recipientName,

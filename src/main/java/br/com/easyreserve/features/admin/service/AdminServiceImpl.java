@@ -2,6 +2,7 @@ package br.com.easyreserve.features.admin.service;
 
 import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.features.admin.dto.AdminOverviewDto;
+import br.com.easyreserve.features.admin.dto.AdminPendingApprovalDto;
 import br.com.easyreserve.features.admin.dto.AdminWorkspaceSummaryDto;
 import br.com.easyreserve.features.bug_report.dto.BugReportGetDto;
 import br.com.easyreserve.features.bug_report.dto.BugReportUpdateDto;
@@ -160,6 +161,10 @@ public class AdminServiceImpl implements AdminService {
         long openBugs = allBugs.stream().filter(b -> "OPEN".equalsIgnoreCase(b.getStatus())).count();
         long inProgressBugs = allBugs.stream().filter(b -> "IN_PROGRESS".equalsIgnoreCase(b.getStatus())).count();
         long resolvedBugs = allBugs.stream().filter(b -> "RESOLVED".equalsIgnoreCase(b.getStatus())).count();
+        long pendingApprovalsCount = allUsers.stream()
+                .filter(u -> "PENDING".equalsIgnoreCase(u.getApprovalStatus())
+                        || (u.getWorkspace() != null && "PENDING".equalsIgnoreCase(u.getWorkspace().getApprovalStatus())))
+                .count();
 
         return new AdminOverviewDto(
                 allWorkspaces.size(),
@@ -183,6 +188,7 @@ public class AdminServiceImpl implements AdminService {
                 openBugs,
                 inProgressBugs,
                 resolvedBugs,
+                pendingApprovalsCount,
                 workspaceSummaries
         );
     }
@@ -211,6 +217,20 @@ public class AdminServiceImpl implements AdminService {
         }
 
         workspace.setActive(active);
+        if (active && "PENDING".equalsIgnoreCase(workspace.getApprovalStatus())) {
+            workspace.setApprovalStatus("APPROVED");
+            List<UserEntity> pendingWsUsers = userRepository.findAllWithWorkspace().stream()
+                    .filter(u -> u.getWorkspace() != null
+                            && workspaceId.equals(u.getWorkspace().getId())
+                            && "PENDING".equalsIgnoreCase(u.getApprovalStatus()))
+                    .toList();
+            for (UserEntity u : pendingWsUsers) {
+                u.setActive(Boolean.TRUE);
+                u.setApprovalStatus("APPROVED");
+                userRepository.save(u);
+                emailService.sendAccountApprovedEmail(u.getEmail(), u.getName(), u.getUsername(), workspace.getName());
+            }
+        }
         workspace = workspaceRepository.save(workspace);
 
         return loadSingleWorkspaceSummary(workspace);
@@ -263,7 +283,103 @@ public class AdminServiceImpl implements AdminService {
             throw new IllegalArgumentException("Não é possível desativar uma conta de Administrador Global.");
         }
 
+        boolean wasPending = "PENDING".equalsIgnoreCase(user.getApprovalStatus());
         user.setActive(active);
+        if (active && wasPending) {
+            user.setApprovalStatus("APPROVED");
+            WorkspaceEntity ws = user.getWorkspace();
+            if (ws != null && !Boolean.TRUE.equals(ws.getActive()) && "PENDING".equalsIgnoreCase(ws.getApprovalStatus())) {
+                ws.setActive(Boolean.TRUE);
+                ws.setApprovalStatus("APPROVED");
+                workspaceRepository.save(ws);
+            }
+            emailService.sendAccountApprovedEmail(
+                    user.getEmail(),
+                    user.getName(),
+                    user.getUsername(),
+                    ws != null ? ws.getName() : "—"
+            );
+        }
+        user = userRepository.save(user);
+        return UserGetDto.fromEntity(user);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<AdminPendingApprovalDto> findPendingApprovals() {
+        return userRepository.findAllWithWorkspace().stream()
+                .filter(u -> u.getRole() != Role.SUPER_ADMIN)
+                .filter(u -> "PENDING".equalsIgnoreCase(u.getApprovalStatus())
+                        || (u.getWorkspace() != null && "PENDING".equalsIgnoreCase(u.getWorkspace().getApprovalStatus())))
+                .sorted(Comparator.comparing(UserEntity::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(u -> new AdminPendingApprovalDto(
+                        u.getId(),
+                        u.getName(),
+                        u.getUsername(),
+                        u.getEmail(),
+                        u.getPhone(),
+                        u.getCpf(),
+                        u.getRole() != null ? u.getRole().name() : "OWNER",
+                        u.getApprovalStatus(),
+                        u.getWorkspace() != null ? u.getWorkspace().getId() : null,
+                        u.getWorkspace() != null ? u.getWorkspace().getName() : null,
+                        u.getWorkspace() != null ? u.getWorkspace().getSlug() : null,
+                        u.getWorkspace() != null ? u.getWorkspace().getApprovalStatus() : null,
+                        u.getCreatedAt()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    @Override
+    public UserGetDto approveUserRegistration(UUID userId) {
+        UserEntity user = userRepository.findByIdWithWorkspace(userId)
+                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+
+        user.setActive(Boolean.TRUE);
+        user.setApprovalStatus("APPROVED");
+
+        WorkspaceEntity ws = user.getWorkspace();
+        if (ws != null) {
+            if (!Boolean.TRUE.equals(ws.getActive()) || "PENDING".equalsIgnoreCase(ws.getApprovalStatus())) {
+                ws.setActive(Boolean.TRUE);
+                ws.setApprovalStatus("APPROVED");
+                workspaceRepository.save(ws);
+            }
+        }
+
+        user = userRepository.save(user);
+
+        emailService.sendAccountApprovedEmail(
+                user.getEmail(),
+                user.getName(),
+                user.getUsername(),
+                ws != null ? ws.getName() : "—"
+        );
+
+        return UserGetDto.fromEntity(user);
+    }
+
+    @Transactional
+    @Override
+    public UserGetDto rejectUserRegistration(UUID userId) {
+        UserEntity user = userRepository.findByIdWithWorkspace(userId)
+                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw new IllegalArgumentException("Não é possível recusar uma conta de Administrador Global.");
+        }
+
+        user.setActive(Boolean.FALSE);
+        user.setApprovalStatus("REJECTED");
+
+        WorkspaceEntity ws = user.getWorkspace();
+        if (ws != null && "PENDING".equalsIgnoreCase(ws.getApprovalStatus())) {
+            ws.setActive(Boolean.FALSE);
+            ws.setApprovalStatus("REJECTED");
+            workspaceRepository.save(ws);
+        }
+
         user = userRepository.save(user);
         return UserGetDto.fromEntity(user);
     }
@@ -319,6 +435,7 @@ public class AdminServiceImpl implements AdminService {
                 ws.getName(),
                 ws.getSlug(),
                 ws.getActive(),
+                ws.getApprovalStatus() != null ? ws.getApprovalStatus() : "APPROVED",
                 ws.getKeyControlMode() != null ? ws.getKeyControlMode() : "AUTOMATIC",
                 Boolean.TRUE.equals(ws.getRequirePickupPin()),
                 ws.getCreatedAt(),

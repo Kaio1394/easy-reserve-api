@@ -24,6 +24,7 @@ public record AdminOverviewDto(
         long openBugReports,
         long inProgressBugReports,
         long resolvedBugReports,
+        long pendingApprovalsCount,
         List<AdminWorkspaceSummaryDto> workspaces
 ) {
 }

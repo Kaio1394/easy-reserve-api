@@ -7,6 +7,8 @@ public record RegisterResponseDto(
         WorkspaceGetDto workspace,
         UserGetDto user,
         String token,
-        long expiresIn
+        long expiresIn,
+        boolean pendingApproval,
+        String message
 ) {
 }

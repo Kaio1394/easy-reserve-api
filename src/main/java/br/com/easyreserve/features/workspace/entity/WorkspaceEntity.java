@@ -29,6 +29,9 @@ public class WorkspaceEntity extends BaseEntity {
     @Column(nullable = false)
     private Boolean active = true;
 
+    @Column(name = "approval_status", nullable = false, length = 20)
+    private String approvalStatus = "APPROVED";
+
     @Column(name = "key_control_mode", nullable = false, length = 30)
     private String keyControlMode = "AUTOMATIC";
 

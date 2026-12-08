@@ -18,6 +18,7 @@ public record UserGetDto(
         String cpf,
         Role role,
         Boolean active,
+        String approvalStatus,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -37,6 +38,7 @@ public record UserGetDto(
                 entity.getCpf(),
                 entity.getRole(),
                 entity.getActive(),
+                entity.getApprovalStatus() != null ? entity.getApprovalStatus() : "APPROVED",
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );

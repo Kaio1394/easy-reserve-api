@@ -2,6 +2,7 @@ package br.com.easyreserve.features.auth.service;
 
 import br.com.easyreserve.common.mail.EmailService;
 import br.com.easyreserve.common.security.JwtService;
+import br.com.easyreserve.exception.AccountPendingApprovalException;
 import br.com.easyreserve.exception.UserAlreadyExistWithEmailException;
 import br.com.easyreserve.exception.UserAlreadyExistsException;
 import br.com.easyreserve.exception.WorkspaceAlreadyExistsException;
@@ -78,6 +79,8 @@ public class AuthServiceImpl implements AuthService {
         WorkspaceEntity workspace = new WorkspaceEntity();
         workspace.setName(request.workspaceName());
         workspace.setSlug(request.workspaceSlug());
+        workspace.setActive(Boolean.FALSE);
+        workspace.setApprovalStatus("PENDING");
         workspace = workspaceRepository.save(workspace);
 
         List<ModuleEntity> modulesToLink;
@@ -110,40 +113,63 @@ public class AuthServiceImpl implements AuthService {
         user.setPhone(request.phone());
         user.setCpf(request.cpf());
         user.setRole(Role.OWNER);
+        user.setActive(Boolean.FALSE);
+        user.setApprovalStatus("PENDING");
         user = userRepository.save(user);
 
-        String token = jwtService.generate(user);
-
-        emailService.sendWelcomeEmail(
+        emailService.sendPendingApprovalRegistrationEmail(
                 user.getEmail(),
                 user.getName(),
                 user.getUsername(),
                 workspace.getName(),
-                user.getRole().name(),
-                true
+                workspace.getSlug()
         );
 
         return new RegisterResponseDto(
                 WorkspaceGetDto.fromEntity(workspace),
                 UserGetDto.fromEntity(user),
-                token,
-                jwtService.getExpiration()
+                null,
+                0L,
+                true,
+                "Cadastro realizado com sucesso! Sua conta e sua unidade estão aguardando aprovação do administrador para liberar o acesso ao sistema."
         );
     }
 
     @Transactional(readOnly = true)
     @Override
     public LoginResponseDto login(LoginRequestDto request) {
-        UserEntity user = userRepository.findUserByUsername(request.login())
-                .or(() -> userRepository.findUserByEmail(request.login()))
+        String identifier = request.login() != null ? request.login().trim() : "";
+        UserEntity user = userRepository.findUsersByLogin(identifier)
+                .stream()
+                .findFirst()
                 .orElseThrow(() -> new BadCredentialsException("Credenciais inválidas"));
-
-        if (!Boolean.TRUE.equals(user.getActive()) || !Boolean.TRUE.equals(user.getWorkspace().getActive())) {
-            throw new BadCredentialsException("Usuário ou workspace inativo");
-        }
 
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BadCredentialsException("Credenciais inválidas");
+        }
+
+        String userApproval = user.getApprovalStatus() != null ? user.getApprovalStatus().toUpperCase() : "APPROVED";
+        String wsApproval = (user.getWorkspace() != null && user.getWorkspace().getApprovalStatus() != null)
+                ? user.getWorkspace().getApprovalStatus().toUpperCase()
+                : "APPROVED";
+
+        if ("PENDING".equals(userApproval) || "PENDING".equals(wsApproval)) {
+            throw new AccountPendingApprovalException(
+                    "Seu cadastro ainda está aguardando aprovação do administrador do sistema. Assim que for aprovado, seu acesso será liberado."
+            );
+        }
+
+        if ("REJECTED".equals(userApproval) || "REJECTED".equals(wsApproval)) {
+            throw new AccountPendingApprovalException(
+                    "Sua solicitação de cadastro não foi aprovada pelo administrador do sistema. Entre em contato com o suporte caso precise de ajuda."
+            );
+        }
+
+        if (!Boolean.TRUE.equals(user.getActive())
+                || (user.getWorkspace() != null && !Boolean.TRUE.equals(user.getWorkspace().getActive()))) {
+            throw new AccountPendingApprovalException(
+                    "Seu usuário ou unidade está inativo no momento. Entre em contato com o administrador do sistema para solicitar a liberação."
+            );
         }
 
         String token = jwtService.generate(user);

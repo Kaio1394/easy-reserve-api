@@ -8,6 +8,7 @@ public record AdminWorkspaceSummaryDto(
         String name,
         String slug,
         Boolean active,
+        String approvalStatus,
         String keyControlMode,
         Boolean requirePickupPin,
         LocalDateTime createdAt,

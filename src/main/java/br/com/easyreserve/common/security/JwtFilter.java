@@ -47,6 +47,13 @@ public class JwtFilter extends OncePerRequestFilter {
             UserEntity user = userRepository.findByIdWithWorkspace(userId)
                     .orElseThrow(() -> new RuntimeException("User not found"));
 
+            if (!Boolean.TRUE.equals(user.getActive())
+                    || (user.getWorkspace() != null && !Boolean.TRUE.equals(user.getWorkspace().getActive()))) {
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
+
             // 👇 Cria autenticação
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(

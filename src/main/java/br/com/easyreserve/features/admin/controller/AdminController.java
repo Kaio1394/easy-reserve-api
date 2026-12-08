@@ -1,6 +1,7 @@
 package br.com.easyreserve.features.admin.controller;
 
 import br.com.easyreserve.features.admin.dto.AdminOverviewDto;
+import br.com.easyreserve.features.admin.dto.AdminPendingApprovalDto;
 import br.com.easyreserve.features.admin.dto.AdminStatusUpdateDto;
 import br.com.easyreserve.features.admin.dto.AdminWorkspaceSummaryDto;
 import br.com.easyreserve.features.admin.service.AdminService;
@@ -57,6 +58,21 @@ public class AdminController {
             @Valid @RequestBody AdminStatusUpdateDto dto
     ) {
         return ResponseEntity.ok(adminService.updateUserStatus(id, Boolean.TRUE.equals(dto.active())));
+    }
+
+    @GetMapping("/approvals/pending")
+    public ResponseEntity<List<AdminPendingApprovalDto>> findPendingApprovals() {
+        return ResponseEntity.ok(adminService.findPendingApprovals());
+    }
+
+    @PostMapping("/approvals/users/{id}/approve")
+    public ResponseEntity<UserGetDto> approveUserRegistration(@PathVariable UUID id) {
+        return ResponseEntity.ok(adminService.approveUserRegistration(id));
+    }
+
+    @PostMapping("/approvals/users/{id}/reject")
+    public ResponseEntity<UserGetDto> rejectUserRegistration(@PathVariable UUID id) {
+        return ResponseEntity.ok(adminService.rejectUserRegistration(id));
     }
 
     @GetMapping("/bugs")

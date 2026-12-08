@@ -49,6 +49,9 @@ public class UserEntity extends BaseEntity implements UserDetails {
     @Column(nullable = false)
     private Boolean active = true;
 
+    @Column(name = "approval_status", nullable = false, length = 20)
+    private String approvalStatus = "APPROVED";
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_" + this.role.name()));
