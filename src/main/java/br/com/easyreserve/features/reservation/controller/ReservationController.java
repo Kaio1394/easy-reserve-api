@@ -1,6 +1,8 @@
 package br.com.easyreserve.features.reservation.controller;
 
 import br.com.easyreserve.features.reservation.dto.KeyPickupRequestDto;
+import br.com.easyreserve.features.reservation.dto.ReservationBatchCreateDto;
+import br.com.easyreserve.features.reservation.dto.ReservationBatchResponseDto;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
 import br.com.easyreserve.features.reservation.dto.ReservationDeleteDto;
 import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
@@ -27,6 +29,12 @@ public class ReservationController {
     @PostMapping
     public ResponseEntity<ReservationGetDto> add(@Valid @RequestBody ReservationCreateDto dto) {
         ReservationGetDto response = reservationService.add(dto);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/batch")
+    public ResponseEntity<ReservationBatchResponseDto> addBatch(@Valid @RequestBody ReservationBatchCreateDto dto) {
+        ReservationBatchResponseDto response = reservationService.addBatch(dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

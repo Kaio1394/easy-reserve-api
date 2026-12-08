@@ -1,6 +1,9 @@
 package br.com.easyreserve.common.mail;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 public interface EmailService {
@@ -17,6 +20,23 @@ public interface EmailService {
             String purpose,
             boolean isOngoingNow,
             String pickupPin
+    );
+
+    void sendBatchReservationConfirmation(
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDate startDate,
+            LocalDate endDate,
+            LocalTime startTime,
+            LocalTime endTime,
+            String daysSummary,
+            String purpose,
+            int totalCreated,
+            List<String> skippedDates,
+            boolean requirePickupPin
     );
 
     void sendOverdueKeyAlert(

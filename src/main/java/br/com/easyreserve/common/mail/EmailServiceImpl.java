@@ -12,10 +12,13 @@ import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -159,6 +162,114 @@ public class EmailServiceImpl implements EmailService {
                 "confirmação de reserva",
                 icsContent,
                 "REQUEST"
+        );
+    }
+
+    @Async
+    @Override
+    public void sendBatchReservationConfirmation(
+            String recipientEmail,
+            String recipientName,
+            String workspaceName,
+            String environmentName,
+            String keyCode,
+            LocalDate startDate,
+            LocalDate endDate,
+            LocalTime startTime,
+            LocalTime endTime,
+            String daysSummary,
+            String purpose,
+            int totalCreated,
+            List<String> skippedDates,
+            boolean requirePickupPin
+    ) {
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            return;
+        }
+        DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm");
+        String periodText = (startDate != null ? startDate.format(dateFmt) : "—")
+                + " até " + (endDate != null ? endDate.format(dateFmt) : "—");
+        String timeText = (startTime != null ? startTime.format(timeFmt) : "—")
+                + " às " + (endTime != null ? endTime.format(timeFmt) : "—");
+
+        String pinNoteHtml = requirePickupPin
+                ? """
+                  <div style="margin-top:16px;padding:12px 14px;border-radius:6px;background-color:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-size:13px;">
+                      <strong>PIN de Retirada Ativado:</strong> cada data do lote gerou um PIN individual de 4 dígitos, disponível na tela de reservas do sistema para apresentar na portaria.
+                  </div>
+                  """
+                : "";
+
+        String skippedHtml = (skippedDates != null && !skippedDates.isEmpty())
+                ? "<p style=\"margin:14px 0 0;font-size:12px;color:#b45309;\"><strong>Datas puladas por conflito ("
+                + skippedDates.size() + "):</strong> "
+                + escapeHtml(String.join(", ", skippedDates.stream().limit(15).toList()))
+                + (skippedDates.size() > 15 ? " ..." : "")
+                + "</p>"
+                : "";
+
+        String contentHtml = """
+                <div style="margin:0 0 18px;">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:700;letter-spacing:0.5px;">
+                        AGENDAMENTO EM LOTE CONFIRMADO (%d RESERVAS)
+                    </span>
+                </div>
+                <p style="margin:0 0 12px;font-size:15px;">Olá, <strong>%s</strong>!</p>
+                <p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#334155;">
+                    Seu agendamento recorrente em lote foi confirmado com sucesso. Confira o resumo abaixo:
+                </p>
+                <table width="100%%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;">
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;width:36%%;border-bottom:1px solid #e2e8f0;">Unidade / Workspace</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Ambiente</td>
+                        <td style="padding:10px 14px;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Chave Vinculada</td>
+                        <td style="padding:10px 14px;font-family:monospace;font-weight:700;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Período</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s</td>
+                    </tr>
+                    <tr style="background-color:#f8fafc;">
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;border-bottom:1px solid #e2e8f0;">Dias &amp; Horário</td>
+                        <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;">%s • %s</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 14px;font-weight:700;color:#003366;">Finalidade</td>
+                        <td style="padding:10px 14px;">%s</td>
+                    </tr>
+                </table>
+                %s
+                %s
+                """.formatted(
+                totalCreated,
+                escapeHtml(recipientName != null ? recipientName : "Usuário"),
+                escapeHtml(workspaceName != null ? workspaceName : "—"),
+                escapeHtml(environmentName != null ? environmentName : "—"),
+                escapeHtml(keyCode != null ? keyCode : "—"),
+                escapeHtml(periodText),
+                escapeHtml(daysSummary != null ? daysSummary : "—"),
+                escapeHtml(timeText),
+                escapeHtml(purpose != null && !purpose.isBlank() ? purpose : "Não informada"),
+                pinNoteHtml,
+                skippedHtml
+        );
+
+        String html = wrapBaseLayout("Agendamento em Lote Confirmado", contentHtml);
+        sendHtmlEmailWithOptionalIcs(
+                recipientEmail,
+                recipientName,
+                "Agendamento em Lote (" + totalCreated + " datas) — " + (environmentName != null ? environmentName : "Ambiente"),
+                html,
+                "confirmação de agendamento em lote",
+                null,
+                null
         );
     }
 

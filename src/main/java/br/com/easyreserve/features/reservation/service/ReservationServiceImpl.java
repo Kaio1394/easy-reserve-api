@@ -8,6 +8,8 @@ import br.com.easyreserve.features.key.entity.KeyEntity;
 import br.com.easyreserve.features.key.repository.KeyRepository;
 import br.com.easyreserve.features.reservation.dto.KeyPickupRequestDto;
 import br.com.easyreserve.features.reservation.dto.KeyScanResponseDto;
+import br.com.easyreserve.features.reservation.dto.ReservationBatchCreateDto;
+import br.com.easyreserve.features.reservation.dto.ReservationBatchResponseDto;
 import br.com.easyreserve.features.reservation.dto.ReservationCreateDto;
 import br.com.easyreserve.features.reservation.dto.ReservationDeleteDto;
 import br.com.easyreserve.features.reservation.dto.ReservationGetDto;
@@ -30,10 +32,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -208,6 +216,217 @@ public class ReservationServiceImpl implements ReservationService {
                 pinForEmail);
 
         return ReservationGetDto.fromEntity(entity, true);
+    }
+
+    @Transactional
+    @Override
+    public ReservationBatchResponseDto addBatch(ReservationBatchCreateDto dto) {
+        SecurityUtils.assertSameWorkspace(dto.workspaceId());
+
+        WorkspaceEntity workspace = workspaceRepository.findById(dto.workspaceId())
+                .orElseThrow(() -> new RuntimeException("Workspace não encontrado"));
+
+        EnvironmentEntity environment = environmentRepository.findByIdForUpdate(dto.environmentId())
+                .orElseThrow(() -> new RuntimeException("Ambiente não encontrado"));
+
+        if (!Boolean.TRUE.equals(environment.getActive())) {
+            throw new RuntimeException("O ambiente selecionado está inativo e não pode ser reservado");
+        }
+        SecurityUtils.assertSameWorkspace(environment.getWorkspace().getId());
+        if (!environment.getWorkspace().getId().equals(workspace.getId())) {
+            throw new AccessDeniedException("O ambiente selecionado não pertence ao workspace informado");
+        }
+
+        if (dto.endDate().isBefore(dto.startDate())) {
+            throw new RuntimeException("A data final deve ser igual ou posterior à data inicial");
+        }
+        if (ChronoUnit.DAYS.between(dto.startDate(), dto.endDate()) > 366) {
+            throw new RuntimeException("O período máximo para agendamento em lote é de 1 ano (366 dias)");
+        }
+        if (!dto.endTime().isAfter(dto.startTime())) {
+            throw new RuntimeException("O horário de término deve ser posterior ao horário de início");
+        }
+
+        Set<Integer> allowedDays = new LinkedHashSet<>();
+        for (Integer day : dto.daysOfWeek()) {
+            if (day != null && day >= 1 && day <= 7) {
+                allowedDays.add(day);
+            }
+        }
+        if (allowedDays.isEmpty()) {
+            throw new RuntimeException("Selecione ao menos um dia da semana válido (1 a 7)");
+        }
+
+        KeyEntity key = keyRepository.findById(dto.keyId())
+                .orElseThrow(() -> new RuntimeException("Chave não encontrada"));
+        if (!Boolean.TRUE.equals(key.getActive())) {
+            throw new RuntimeException("A chave selecionada está inativa e não pode ser utilizada em reservas");
+        }
+        if (!key.getEnvironment().getId().equals(environment.getId())) {
+            throw new RuntimeException("A chave selecionada não pertence ao ambiente informado");
+        }
+
+        UserEntity currentAuthUser = SecurityUtils.getCurrentUser().orElse(null);
+        UserEntity user;
+        if (currentAuthUser != null && currentAuthUser.getRole() == Role.COMMON) {
+            if (dto.userId() != null && !dto.userId().equals(currentAuthUser.getId())) {
+                throw new AccessDeniedException("Usuários comuns só podem realizar reservas para si mesmos");
+            }
+            user = userRepository.findByIdWithWorkspace(currentAuthUser.getId())
+                    .orElse(currentAuthUser);
+        } else if (dto.userId() != null) {
+            user = userRepository.findByIdWithWorkspace(dto.userId())
+                    .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+            SecurityUtils.assertSameWorkspace(user.getWorkspace().getId());
+        } else if (currentAuthUser != null) {
+            user = currentAuthUser;
+        } else {
+            throw new RuntimeException("Usuário responsável pela reserva não identificado");
+        }
+
+        List<LocalDate> candidateDates = new ArrayList<>();
+        for (LocalDate d = dto.startDate(); !d.isAfter(dto.endDate()); d = d.plusDays(1)) {
+            if (allowedDays.contains(d.getDayOfWeek().getValue())) {
+                candidateDates.add(d);
+            }
+        }
+        if (candidateDates.isEmpty()) {
+            throw new RuntimeException("Nenhuma data no período informado corresponde aos dias da semana selecionados");
+        }
+        if (candidateDates.size() > 260) {
+            throw new RuntimeException("O limite máximo por lote é de 260 reservas (reduza o período ou os dias selecionados)");
+        }
+
+        List<ReservationEntity> activeEnvReservations = new ArrayList<>(
+                reservationRepository.findActiveByEnvironmentId(environment.getId(), ReservationStatus.ACTIVE)
+        );
+        boolean skipConflicts = dto.skipConflicts() == null || Boolean.TRUE.equals(dto.skipConflicts());
+        boolean receptionMode = workspace.isReceptionMode();
+        boolean requirePin = Boolean.TRUE.equals(workspace.getRequirePickupPin());
+        LocalDateTime now = LocalDateTime.now();
+        DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm");
+
+        List<ReservationEntity> toSave = new ArrayList<>();
+        List<String> skippedDates = new ArrayList<>();
+
+        for (LocalDate date : candidateDates) {
+            LocalDateTime slotStart = LocalDateTime.of(date, dto.startTime());
+            LocalDateTime slotEnd = LocalDateTime.of(date, dto.endTime());
+
+            ReservationEntity conflict = activeEnvReservations.stream()
+                    .filter(existing -> hasTimeOverlap(slotStart, slotEnd, existing.getStartTime(), existing.getEndTime()))
+                    .findFirst()
+                    .orElse(null);
+
+            if (conflict != null) {
+                String who = conflict.getUser() != null ? conflict.getUser().getName() : "outro usuário";
+                String reason = date.format(dateFmt) + " (já reservado por " + who + ")";
+                if (!skipConflicts) {
+                    throw new RuntimeException("Conflito em " + reason + " no horário "
+                            + dto.startTime().format(timeFmt) + " às " + dto.endTime().format(timeFmt)
+                            + ". Ative 'Pular datas com conflito' ou escolha outro horário.");
+                }
+                skippedDates.add(reason);
+                continue;
+            }
+
+            boolean isOngoingNow = !now.isBefore(slotStart) && now.isBefore(slotEnd);
+            ReservationEntity entity = new ReservationEntity();
+            entity.setWorkspace(workspace);
+            entity.setEnvironment(environment);
+            entity.setKey(key);
+            entity.setUser(user);
+            entity.setStartTime(slotStart);
+            entity.setEndTime(slotEnd);
+            entity.setPurpose(dto.purpose());
+            entity.setStatus(ReservationStatus.ACTIVE);
+            entity.setActive(Boolean.TRUE);
+            if (receptionMode) {
+                entity.setKeyCustodyStatus(KeyCustodyStatus.PENDING_PICKUP);
+                entity.setPickupPin(String.valueOf(1000 + PIN_RANDOM.nextInt(9000)));
+            } else {
+                entity.setKeyCustodyStatus(KeyCustodyStatus.AUTOMATIC);
+            }
+            if (isOngoingNow || !slotStart.isAfter(now.plusMinutes(30))) {
+                entity.setReminderSent(Boolean.TRUE);
+            }
+            toSave.add(entity);
+            activeEnvReservations.add(entity);
+        }
+
+        if (toSave.isEmpty()) {
+            throw new RuntimeException("Todas as " + candidateDates.size()
+                    + " datas selecionadas já possuem conflito de horário para o ambiente \"" + environment.getName() + "\".");
+        }
+
+        List<ReservationEntity> saved = reservationRepository.saveAll(toSave);
+
+        String batchLabel = "Reserva criada em lote (" + dto.startDate().format(dateFmt)
+                + " a " + dto.endDate().format(dateFmt) + ") — chave " + key.getCode();
+        for (ReservationEntity r : saved) {
+            reservationHistoryService.recordHistory(r, ReservationHistoryAction.CREATED, batchLabel, false);
+        }
+
+        syncKeyAvailabilityAtNow(key, null);
+
+        if (saved.size() == 1) {
+            ReservationEntity only = saved.get(0);
+            boolean isOngoingNow = !now.isBefore(only.getStartTime()) && now.isBefore(only.getEndTime());
+            String pinForEmail = (receptionMode && requirePin) ? only.getPickupPin() : null;
+            emailService.sendReservationConfirmation(
+                    only.getId(),
+                    user.getEmail(),
+                    user.getName(),
+                    workspace.getName(),
+                    environment.getName(),
+                    key.getCode(),
+                    only.getStartTime(),
+                    only.getEndTime(),
+                    only.getPurpose(),
+                    !receptionMode && isOngoingNow,
+                    pinForEmail
+            );
+        } else {
+            String daysSummary = formatDaysOfWeekPtBr(allowedDays);
+            emailService.sendBatchReservationConfirmation(
+                    user.getEmail(),
+                    user.getName(),
+                    workspace.getName(),
+                    environment.getName(),
+                    key.getCode(),
+                    dto.startDate(),
+                    dto.endDate(),
+                    dto.startTime(),
+                    dto.endTime(),
+                    daysSummary,
+                    dto.purpose(),
+                    saved.size(),
+                    skippedDates,
+                    receptionMode && requirePin
+            );
+        }
+
+        List<ReservationGetDto> createdDtos = saved.stream()
+                .map(r -> ReservationGetDto.fromEntity(r, true))
+                .toList();
+
+        return new ReservationBatchResponseDto(
+                candidateDates.size(),
+                saved.size(),
+                skippedDates.size(),
+                skippedDates,
+                createdDtos
+        );
+    }
+
+    private String formatDaysOfWeekPtBr(Set<Integer> days) {
+        String[] names = { "", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom" };
+        return days.stream()
+                .sorted()
+                .map(d -> names[d])
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("—");
     }
 
     @Transactional(readOnly = true)
