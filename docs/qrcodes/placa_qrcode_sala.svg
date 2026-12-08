@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 880" width="960" height="880">
+  <defs>
+    <!-- Parede institucional clara do corredor -->
+    <linearGradient id="wallBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4f7fa"/>
+      <stop offset="82%" stop-color="#e5ebf2"/>
+      <stop offset="100%" stop-color="#d5dee8"/>
+    </linearGradient>
+
+    <!-- Piso do corredor -->
+    <linearGradient id="floorBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+
+    <!-- Batente metálico escuro da porta -->
+    <linearGradient id="doorFrame" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#283548"/>
+      <stop offset="50%" stop-color="#3b4c63"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+
+    <!-- Folha da porta institucional (fórmica cinza-azulada / madeira técnica) -->
+    <linearGradient id="doorLeaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#cfd8e3"/>
+      <stop offset="50%" stop-color="#bcc8d6"/>
+      <stop offset="100%" stop-color="#a3b2c4"/>
+    </linearGradient>
+
+    <!-- Visor de vidro vertical da porta -->
+    <linearGradient id="doorGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e3a5f"/>
+      <stop offset="100%" stop-color="#0b1526"/>
+    </linearGradient>
+
+    <linearGradient id="glassReflect" x1="0" y1="0" x2="1" y2="0.7">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="52%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Maçaneta inox escovado -->
+    <linearGradient id="steelHandle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="45%" stop-color="#cbd5e1"/>
+      <stop offset="72%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+
+    <!-- Cabeçalho azul institucional -->
+    <linearGradient id="headerGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#003d7a"/>
+      <stop offset="100%" stop-color="#002952"/>
+    </linearGradient>
+
+    <linearGradient id="plaqueGloss" x1="0" y1="0" x2="1" y2="0.8">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="doorDepth" x="-8%" y="-4%" width="116%" height="110%">
+      <feDropShadow dx="4" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.20"/>
+    </filter>
+
+    <filter id="plaqueShadow" x="-20%" y="-15%" width="140%" height="140%">
+      <feDropShadow dx="2" dy="6" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.22"/>
+    </filter>
+
+    <filter id="zoomShadow" x="-20%" y="-15%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.28"/>
+    </filter>
+
+    <filter id="smallShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="1" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <!-- ==================== PAREDE E PISO DO CORREDOR ==================== -->
+  <rect width="960" height="815" fill="url(#wallBg)"/>
+
+  <!-- Faixa arquitetônica de corredor -->
+  <rect x="0" y="510" width="960" height="12" fill="#dce4ee"/>
+  <line x1="0" y1="510" x2="960" y2="510" stroke="#cbd5e1" stroke-width="1"/>
+  <line x1="0" y1="522" x2="960" y2="522" stroke="#bcc8d6" stroke-width="1"/>
+
+  <!-- Rodapé -->
+  <rect x="0" y="782" width="960" height="33" fill="#475569"/>
+  <line x1="0" y1="782" x2="960" y2="782" stroke="#334155" stroke-width="2"/>
+
+  <!-- Piso -->
+  <rect x="0" y="815" width="960" height="65" fill="url(#floorBg)"/>
+  <line x1="0" y1="815" x2="960" y2="815" stroke="#334155" stroke-width="2"/>
+
+  <!-- Título discreto de escala -->
+  <g transform="translate(55, 24)">
+    <rect x="0" y="0" width="440" height="28" rx="14" fill="#003366" fill-opacity="0.09" stroke="#003366" stroke-opacity="0.22" stroke-width="1"/>
+    <text x="220" y="18" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="bold" letter-spacing="1" fill="#003366">ESCALA REAL NO CORREDOR • PORTA (2,10 m) + PLACA A5 AO LADO</text>
+  </g>
+
+  <!-- ==================== PORTA INTEIRA DA SALA (ESCALA REAL: 330 x 735 px -> 90cm x 210cm) ==================== -->
+  <g transform="translate(65, 80)" filter="url(#doorDepth)">
+    <!-- Batente completo (esquerdo, superior, direito) -->
+    <rect x="0" y="0" width="356" height="735" fill="url(#doorFrame)"/>
+    <!-- Rebaixo interno do batente -->
+    <rect x="18" y="18" width="320" height="717" fill="#1e293b"/>
+
+    <!-- Folha da Porta (314 x 712 px) -->
+    <rect x="21" y="21" width="314" height="713" fill="url(#doorLeaf)" stroke="#64748b" stroke-width="1"/>
+
+    <!-- Dobradiças à esquerda -->
+    <rect x="18" y="110" width="6" height="34" rx="2" fill="#64748b"/>
+    <rect x="18" y="345" width="6" height="34" rx="2" fill="#64748b"/>
+    <rect x="18" y="585" width="6" height="34" rx="2" fill="#64748b"/>
+
+    <!-- Plaqueta superior de número da sala na porta (22cm x 6cm -> ~78 x 24 px) -->
+    <g transform="translate(138, 72)" filter="url(#smallShadow)">
+      <rect x="0" y="0" width="80" height="24" rx="3" fill="#003366" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="40" y="15.5" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" letter-spacing="0.8" fill="#ffffff">LAB 03</text>
+    </g>
+
+    <!-- Visor vertical de vidro temperado na porta -->
+    <g transform="translate(76, 122)">
+      <rect x="-6" y="-6" width="86" height="392" rx="4" fill="#94a3b8" stroke="#64748b" stroke-width="1.5"/>
+      <rect x="0" y="0" width="74" height="380" rx="2" fill="url(#doorGlass)"/>
+      <!-- Luzes do teto vistas pelo vidro -->
+      <rect x="14" y="38" width="46" height="4" rx="2" fill="#bae6fd" opacity="0.45"/>
+      <rect x="20" y="96" width="34" height="3" rx="1.5" fill="#bae6fd" opacity="0.25"/>
+      <!-- Reflexo diagonal no vidro -->
+      <path d="M 0 0 L 62 0 L 14 380 L 0 380 Z" fill="url(#glassReflect)"/>
+    </g>
+
+    <!-- Grelha de ventilação inferior típica de laboratório -->
+    <g transform="translate(93, 575)">
+      <rect x="0" y="0" width="170" height="72" rx="3" fill="#94a3b8" stroke="#64748b" stroke-width="1.2"/>
+      <line x1="10" y1="14" x2="160" y2="14" stroke="#475569" stroke-width="2"/>
+      <line x1="10" y1="25" x2="160" y2="25" stroke="#475569" stroke-width="2"/>
+      <line x1="10" y1="36" x2="160" y2="36" stroke="#475569" stroke-width="2"/>
+      <line x1="10" y1="47" x2="160" y2="47" stroke="#475569" stroke-width="2"/>
+      <line x1="10" y1="58" x2="160" y2="58" stroke="#475569" stroke-width="2"/>
+    </g>
+
+    <!-- Chapa protetora inox no rodapé da porta -->
+    <rect x="23" y="672" width="310" height="60" fill="#94a3b8" stroke="#64748b" stroke-width="0.8"/>
+
+    <!-- Maçaneta e Fechadura na altura padrão (~1,05m do piso -> y ~ 370 da porta) -->
+    <g transform="translate(285, 355)" filter="url(#smallShadow)">
+      <rect x="10" y="0" width="22" height="78" rx="5" fill="url(#steelHandle)" stroke="#64748b" stroke-width="1.2"/>
+      <circle cx="21" cy="22" r="7" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+      <!-- Alavanca -->
+      <rect x="-32" y="17.5" width="55" height="9" rx="4.5" fill="url(#steelHandle)" stroke="#475569" stroke-width="1.2"/>
+      <!-- Cilindro da chave -->
+      <circle cx="21" cy="56" r="5.5" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
+      <rect x="20" y="53" width="2" height="6" rx="0.5" fill="#1e293b"/>
+    </g>
+  </g>
+
+  <!-- ==================== PLACA QR CODE EM ESCALA REAL NA PAREDE (A5: ~15cm x 21cm -> 56 x 78 px, a 1,45m do piso) ==================== -->
+  <!-- Posicionada logo ao lado direito do batente (x=448, y=285) na altura dos olhos -->
+  <g id="realScalePlaque" transform="translate(450, 282)" filter="url(#plaqueShadow)">
+    <rect x="0" y="0" width="62" height="86" rx="3" fill="#ffffff" stroke="#003366" stroke-width="1.5"/>
+    <path d="M 1 3 A 2 2 0 0 1 3 1 L 59 1 A 2 2 0 0 1 61 3 L 61 15 L 1 15 Z" fill="#003366"/>
+    <text x="31" y="8" text-anchor="middle" font-family="Arial, sans-serif" font-size="3.5" font-weight="bold" fill="#93c5fd">RESERVA FÁCIL</text>
+    <text x="31" y="12.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="3" fill="#ffffff">ETE Santos Dumont</text>
+    <text x="31" y="22.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="4.2" font-weight="bold" fill="#003366">Lab. Informática 03</text>
+
+    <!-- Mini QR Code real proporcional na parede -->
+    <rect x="13" y="27" width="36" height="36" rx="2" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.6" stroke-dasharray="2,1.5"/>
+    <g transform="translate(15.4, 29.4) scale(0.8)" shape-rendering="crispEdges">
+      <path fill="#FFFFFF" d="M0 0h39v39H0z"/>
+      <path stroke="#003366" stroke-width="1" d="M1 1.5h7m5 0h1m1 0h1m3 0h1m1 0h3m1 0h1m1 0h3m1 0h7M1 2.5h1m5 0h1m4 0h2m2 0h1m1 0h3m6 0h3m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m2 0h1m1 0h5m1 0h1m1 0h2m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h1m1 0h2m4 0h5m1 0h1m2 0h3m2 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h2m2 0h2m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m2 0h1m1 0h3m1 0h1m3 0h1m3 0h3m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h1m2 0h4m1 0h1m2 0h1m3 0h1M1 9.5h1m1 0h5m2 0h2m1 0h2m4 0h1m1 0h5m2 0h2m1 0h5M1 10.5h1m2 0h1m3 0h1m1 0h1m2 0h1m1 0h3m4 0h1m9 0h1m1 0h1m1 0h1M4 11.5h1m2 0h1m2 0h1m1 0h2m1 0h1m3 0h1m1 0h2m1 0h3m1 0h1m1 0h3m1 0h4M2 12.5h2m2 0h1m1 0h1m3 0h3m2 0h1m4 0h3m5 0h2m2 0h1m2 0h1M2 13.5h3m2 0h3m7 0h3m3 0h9m1 0h1m1 0h3M3 14.5h1m1 0h1m2 0h1m2 0h1m2 0h1m3 0h1m1 0h3m1 0h2m1 0h1m1 0h1m2 0h1m3 0h1M1 15.5h1m1 0h1m3 0h1m1 0h1m2 0h1m3 0h3m2 0h2m2 0h2m1 0h2m1 0h4m2 0h1M1 16.5h4m5 0h1m3 0h3m1 0h6m1 0h1m1 0h3m2 0h2m3 0h1M2 17.5h2m3 0h3m2 0h6m4 0h1m3 0h4m1 0h1m1 0h1m1 0h3M1 18.5h4m1 0h1m1 0h1m3 0h1m2 0h2m1 0h2m1 0h1m1 0h1m1 0h1m3 0h1m2 0h1m1 0h3M5 19.5h1m1 0h4m1 0h1m2 0h3m1 0h2m1 0h2m2 0h4m1 0h1m4 0h2M2 20.5h2m1 0h1m3 0h1m2 0h1m2 0h2m3 0h3m2 0h1m2 0h1m1 0h2m2 0h1m2 0h1M1 21.5h1m4 0h2m1 0h2m5 0h6m1 0h1m2 0h3m1 0h2m1 0h1m1 0h1M1 22.5h1m2 0h3m3 0h1m1 0h2m1 0h1m4 0h1m3 0h1m4 0h2m3 0h1m1 0h1M1 23.5h1m3 0h3m1 0h1m1 0h7m1 0h1m3 0h1m1 0h1m2 0h1m1 0h1m1 0h3m2 0h1M2 24.5h3m3 0h1m2 0h1m2 0h1m1 0h2m7 0h1m1 0h1m2 0h4m2 0h2M1 25.5h1m2 0h2m1 0h2m1 0h1m1 0h5m2 0h5m1 0h4m2 0h3m1 0h2M1 26.5h1m3 0h2m2 0h1m5 0h3m4 0h1m5 0h4m2 0h2M1 27.5h1m1 0h3m1 0h2m1 0h1m1 0h3m4 0h1m1 0h2m1 0h2m1 0h3m1 0h2m1 0h1m1 0h2M1 28.5h1m2 0h2m2 0h3m1 0h4m1 0h1m1 0h1m2 0h3m2 0h4m2 0h2m1 0h2M1 29.5h1m1 0h1m3 0h1m1 0h3m1 0h1m4 0h2m1 0h1m2 0h1m1 0h1m1 0h10M9 30.5h1m1 0h2m1 0h2m1 0h4m1 0h1m1 0h1m4 0h1m3 0h2M1 31.5h7m2 0h4m1 0h2m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1M1 32.5h1m5 0h1m1 0h2m2 0h1m1 0h2m1 0h6m1 0h1m3 0h1m3 0h2M1 33.5h1m1 0h3m1 0h1m1 0h2m1 0h4m1 0h1m4 0h1m2 0h9m1 0h1m1 0h1M1 34.5h1m1 0h3m1 0h1m1 0h1m1 0h4m1 0h1m1 0h2m1 0h1m1 0h1m1 0h2m3 0h2m1 0h1m1 0h2M1 35.5h1m1 0h3m1 0h1m1 0h2m5 0h2m2 0h1m2 0h1m2 0h5m6 0h1M1 36.5h1m5 0h1m2 0h1m1 0h2m1 0h2m3 0h6m2 0h2m1 0h1m1 0h2m2 0h1M1 37.5h7m1 0h1m3 0h8m2 0h1m1 0h4m2 0h1m1 0h1m1 0h3"/>
+    </g>
+    <text x="31" y="70" text-anchor="middle" font-family="Arial, sans-serif" font-size="3" font-weight="bold" fill="#0f172a">Aponte a câmera</text>
+    <rect x="1" y="77" width="60" height="8" rx="1.5" fill="#f1f5f9"/>
+  </g>
+
+  <!-- Cota discreta indicando altura real de instalação (1,45 m) -->
+  <g opacity="0.7">
+    <line x1="481" y1="376" x2="481" y2="815" stroke="#64748b" stroke-width="1" stroke-dasharray="4,4"/>
+    <rect x="446" y="580" width="70" height="20" rx="4" fill="#e2e8f0"/>
+    <text x="481" y="594" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="bold" fill="#475569">h = 1,45 m</text>
+  </g>
+
+  <!-- ==================== CONECTOR DE LUPA / CALLOUT DE AMPLIAÇÃO ==================== -->
+  <!-- Moldura de foco ao redor da plaquinha na parede -->
+  <rect x="443" y="275" width="76" height="100" rx="6" fill="none" stroke="#0284c7" stroke-width="2" stroke-dasharray="5,3"/>
+
+  <!-- Linhas de projeção do zoom ligando a plaquinha real ao detalhe ampliado à direita -->
+  <path d="M 519 278 L 575 132" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.75"/>
+  <path d="M 519 372 L 575 612" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.75"/>
+  <polygon points="519,278 575,132 575,612 519,372" fill="#0284c7" opacity="0.06"/>
+
+  <!-- ==================== DETALHE AMPLIADO PARA LEITURA E ESCANEAMENTO (ZOOM) ==================== -->
+  <g transform="translate(575, 92)">
+    <!-- Selo de Lupa / Detalhe Ampliado -->
+    <rect x="52" y="0" width="236" height="26" rx="13" fill="#0284c7"/>
+    <text x="170" y="17" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="bold" letter-spacing="1" fill="#ffffff">DETALHE AMPLIADO (ESCANEÁVEL)</text>
+
+    <!-- Placa Ampliada (340 x 490 px) -->
+    <g transform="translate(0, 38)" filter="url(#zoomShadow)">
+      <rect x="0" y="0" width="340" height="486" rx="14" ry="14" fill="#ffffff" stroke="#003366" stroke-width="3.5"/>
+
+      <!-- Cabeçalho Azul -->
+      <path d="M 2 14 A 12 12 0 0 1 14 2 L 326 2 A 12 12 0 0 1 338 14 L 338 78 L 2 78 Z" fill="url(#headerGrad)"/>
+
+      <!-- 4 Parafusos inox -->
+      <circle cx="18" cy="18" r="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+      <circle cx="322" cy="18" r="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+      <circle cx="18" cy="468" r="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+      <circle cx="322" cy="468" r="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+
+      <text x="170" y="36" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="bold" letter-spacing="2.2" fill="#93c5fd">RESERVA FÁCIL</text>
+      <text x="170" y="57" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">Escola Técnica Estadual Santos Dumont</text>
+
+      <!-- Nome da Sala -->
+      <text x="170" y="114" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18.5" font-weight="bold" fill="#003366">Laboratório de Informática 03</text>
+
+      <rect x="98" y="126" width="144" height="22" rx="11" fill="#eef2f6" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="170" y="141" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#334155">Capacidade: 36 pessoas</text>
+
+      <!-- Box Tracejado + QR Code Escaneável (39x39 * 5 = 195x195) -->
+      <rect x="62" y="162" width="216" height="216" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6,4"/>
+      <g transform="translate(72.5, 172.5) scale(5)" shape-rendering="crispEdges">
+        <path fill="#FFFFFF" d="M0 0h39v39H0z"/>
+        <path stroke="#003366" stroke-width="1" d="M1 1.5h7m5 0h1m1 0h1m3 0h1m1 0h3m1 0h1m1 0h3m1 0h7M1 2.5h1m5 0h1m4 0h2m2 0h1m1 0h3m6 0h3m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m2 0h1m1 0h5m1 0h1m1 0h2m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h1m1 0h2m4 0h5m1 0h1m2 0h3m2 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h2m2 0h2m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m2 0h1m1 0h3m1 0h1m3 0h1m3 0h3m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h1m2 0h4m1 0h1m2 0h1m3 0h1M1 9.5h1m1 0h5m2 0h2m1 0h2m4 0h1m1 0h5m2 0h2m1 0h5M1 10.5h1m2 0h1m3 0h1m1 0h1m2 0h1m1 0h3m4 0h1m9 0h1m1 0h1m1 0h1M4 11.5h1m2 0h1m2 0h1m1 0h2m1 0h1m3 0h1m1 0h2m1 0h3m1 0h1m1 0h3m1 0h4M2 12.5h2m2 0h1m1 0h1m3 0h3m2 0h1m4 0h3m5 0h2m2 0h1m2 0h1M2 13.5h3m2 0h3m7 0h3m3 0h9m1 0h1m1 0h3M3 14.5h1m1 0h1m2 0h1m2 0h1m2 0h1m3 0h1m1 0h3m1 0h2m1 0h1m1 0h1m2 0h1m3 0h1M1 15.5h1m1 0h1m3 0h1m1 0h1m2 0h1m3 0h3m2 0h2m2 0h2m1 0h2m1 0h4m2 0h1M1 16.5h4m5 0h1m3 0h3m1 0h6m1 0h1m1 0h3m2 0h2m3 0h1M2 17.5h2m3 0h3m2 0h6m4 0h1m3 0h4m1 0h1m1 0h1m1 0h3M1 18.5h4m1 0h1m1 0h1m3 0h1m2 0h2m1 0h2m1 0h1m1 0h1m1 0h1m3 0h1m2 0h1m1 0h3M5 19.5h1m1 0h4m1 0h1m2 0h3m1 0h2m1 0h2m2 0h4m1 0h1m4 0h2M2 20.5h2m1 0h1m3 0h1m2 0h1m2 0h2m3 0h3m2 0h1m2 0h1m1 0h2m2 0h1m2 0h1M1 21.5h1m4 0h2m1 0h2m5 0h6m1 0h1m2 0h3m1 0h2m1 0h1m1 0h1M1 22.5h1m2 0h3m3 0h1m1 0h2m1 0h1m4 0h1m3 0h1m4 0h2m3 0h1m1 0h1M1 23.5h1m3 0h3m1 0h1m1 0h7m1 0h1m3 0h1m1 0h1m2 0h1m1 0h1m1 0h3m2 0h1M2 24.5h3m3 0h1m2 0h1m2 0h1m1 0h2m7 0h1m1 0h1m2 0h4m2 0h2M1 25.5h1m2 0h2m1 0h2m1 0h1m1 0h5m2 0h5m1 0h4m2 0h3m1 0h2M1 26.5h1m3 0h2m2 0h1m5 0h3m4 0h1m5 0h4m2 0h2M1 27.5h1m1 0h3m1 0h2m1 0h1m1 0h3m4 0h1m1 0h2m1 0h2m1 0h3m1 0h2m1 0h1m1 0h2M1 28.5h1m2 0h2m2 0h3m1 0h4m1 0h1m1 0h1m2 0h3m2 0h4m2 0h2m1 0h2M1 29.5h1m1 0h1m3 0h1m1 0h3m1 0h1m4 0h2m1 0h1m2 0h1m1 0h1m1 0h10M9 30.5h1m1 0h2m1 0h2m1 0h4m1 0h1m1 0h1m4 0h1m3 0h2M1 31.5h7m2 0h4m1 0h2m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1M1 32.5h1m5 0h1m1 0h2m2 0h1m1 0h2m1 0h6m1 0h1m3 0h1m3 0h2M1 33.5h1m1 0h3m1 0h1m1 0h2m1 0h4m1 0h1m4 0h1m2 0h9m1 0h1m1 0h1M1 34.5h1m1 0h3m1 0h1m1 0h1m1 0h4m1 0h1m1 0h2m1 0h1m1 0h1m1 0h2m3 0h2m1 0h1m1 0h2M1 35.5h1m1 0h3m1 0h1m1 0h2m5 0h2m2 0h1m2 0h1m2 0h5m6 0h1M1 36.5h1m5 0h1m2 0h1m1 0h2m1 0h2m3 0h6m2 0h2m1 0h1m1 0h2m2 0h1M1 37.5h7m1 0h1m3 0h8m2 0h1m1 0h4m2 0h1m1 0h1m1 0h3"/>
+      </g>
+
+      <!-- Texto inferior -->
+      <text x="170" y="402" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="bold" fill="#0f172a">Aponte a câmera para este QR Code</text>
+      <text x="170" y="420" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">Veja se a sala está livre e a agenda de hoje.</text>
+
+      <!-- Rodapé -->
+      <path d="M 2 442 L 338 442 L 338 472 A 12 12 0 0 1 326 484 L 14 484 A 12 12 0 0 1 2 472 Z" fill="#f1f5f9"/>
+      <line x1="2" y1="442" x2="338" y2="442" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="170" y="467" text-anchor="middle" font-family="Consolas, Monaco, monospace" font-size="9" fill="#475569">easyreserve.app/sala/f87b2190-8e12...</text>
+
+      <!-- Reflexo -->
+      <path d="M 3 3 L 185 3 L 48 483 L 3 483 Z" fill="url(#plaqueGloss)" pointer-events="none"/>
+    </g>
+
+    <!-- Legenda dimensional -->
+    <text x="170" y="550" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#475569">Formato físico real da placa: <tspan font-weight="bold" fill="#003366">A5 (15 × 21 cm)</tspan></text>
+  </g>
+</svg>

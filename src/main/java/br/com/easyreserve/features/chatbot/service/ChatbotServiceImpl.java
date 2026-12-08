@@ -68,6 +68,7 @@ public class ChatbotServiceImpl implements ChatbotService {
     private final KeyService keyService;
     private final ReservationService reservationService;
     private final UserService userService;
+    private final ManualKnowledgeService manualKnowledgeService;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
@@ -88,12 +89,14 @@ public class ChatbotServiceImpl implements ChatbotService {
                               KeyService keyService,
                               ReservationService reservationService,
                               UserService userService,
+                              ManualKnowledgeService manualKnowledgeService,
                               ObjectMapper objectMapper) {
         this.environmentService = environmentService;
         this.environmentResourceService = environmentResourceService;
         this.keyService = keyService;
         this.reservationService = reservationService;
         this.userService = userService;
+        this.manualKnowledgeService = manualKnowledgeService;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
@@ -351,6 +354,7 @@ public class ChatbotServiceImpl implements ChatbotService {
         try {
             return switch (fnName) {
                 case "listar_ambientes" -> toolListEnvironments();
+                case "consultar_manual_usuario" -> manualKnowledgeService.searchManual(args.path("topico").asText(""));
                 case "verificar_disponibilidade" -> toolCheckAvailability(args);
                 case "recomendar_ambiente" -> toolRecommendEnvironment(args, workspaceId);
                 case "listar_minhas_reservas" -> toolListReservations(args, currentUser);
@@ -1375,14 +1379,22 @@ public class ChatbotServiceImpl implements ChatbotService {
                 3. Recomendar o melhor ambiente com base em recursos desejados, pesos configurados e capacidade (`recomendar_ambiente`).
                 4. Listar reservas ativas do usuário (`listar_minhas_reservas`).
                 5. Criar novas reservas (`criar_reserva`) e cancelar reservas (`cancelar_reserva`).
-                %s
+                %s- Responder dúvidas de uso, passo a passo das telas, jornadas, portaria, QR Codes, relatórios CSV/PDF e perfis usando a documentação oficial do **Manual do Usuário** (`consultar_manual_usuario` e a base de conhecimento abaixo).
+
                 REGRAS IMPORTANTES:
                 - Responda sempre em Português do Brasil, de forma clara, objetiva e amigável.
+                - Quando o usuário pedir ajuda sobre **como usar o sistema**, onde clicar, como preparar a unidade, como vincular chaves, como operar a portaria, como exportar relatórios ou o que fazer se algo der errado, explique o passo a passo fiel ao Manual do Usuário abaixo e inclua o link direto da seção correspondente do manual online (ex.: `%s/#acoes/05-agendar-reserva`) para que ele possa ver as animações/imagens se desejar.
                 - Converta expressões como "hoje", "amanhã", "quarta-feira", "14h às 16h" usando a data/hora atual informada acima no formato ISO `YYYY-MM-DDTHH:mm`.
                 - Antes de chamar `criar_reserva`, certifique-se de saber: qual ambiente, data, hora de início e hora de término. Se o usuário já informou todos os dados e pediu explicitamente para reservar ou confirmou, execute `criar_reserva` imediatamente. Se faltar alguma informação (como o horário de término), pergunte de forma objetiva.
                 - Antes de chamar `cancelar_reserva`, primeiro consulte `listar_minhas_reservas` para obter o `reservationId` exato e confirme com o usuário se houver mais de uma reserva ativa.
                 - Quando uma reserva ou cadastro for realizado com sucesso, apresente um resumo claro do que foi criado.
                 %s- Se o usuário pedir alguma ação para a qual o perfil dele não tem permissão, explique gentilmente qual perfil é necessário.
+
+                =======================================================================
+                BASE DE CONHECIMENTO OFICIAL — MANUAL DO USUÁRIO (RESERVA FÁCIL)
+                Portal completo com animações: %s
+                =======================================================================
+                %s
                 """.formatted(
                 workspaceName,
                 now.format(BR_DATE_TIME),
@@ -1390,7 +1402,10 @@ public class ChatbotServiceImpl implements ChatbotService {
                 user.getName(),
                 user.getRole().name(),
                 extraCapabilities.toString(),
-                extraRules.toString()
+                manualKnowledgeService.getManualBaseUrl(),
+                extraRules.toString(),
+                manualKnowledgeService.getManualBaseUrl(),
+                manualKnowledgeService.getFullPromptSummary()
         );
     }
 
@@ -1404,6 +1419,16 @@ public class ChatbotServiceImpl implements ChatbotService {
                 "listar_ambientes",
                 "Lista todos os ambientes/salas ativos da unidade com capacidade, recursos disponíveis, chaves e catálogo de recursos.",
                 Map.of(),
+                List.of()
+        ));
+
+        // 1b. consultar_manual_usuario
+        declarations.add(buildDeclaration(
+                "consultar_manual_usuario",
+                "Consulta o Manual do Usuário oficial do Reserva Fácil para responder dúvidas de como usar o sistema, jornadas, telas, portaria, QR Code, relatórios CSV/PDF e solução de problemas.",
+                Map.of(
+                        "topico", prop("STRING", "Termo ou dúvida a pesquisar no manual (ex: 'vincular chaves', 'portaria', 'exportar pdf', 'preparar unidade'). Se vazio, lista todas as seções.")
+                ),
                 List.of()
         ));
 
