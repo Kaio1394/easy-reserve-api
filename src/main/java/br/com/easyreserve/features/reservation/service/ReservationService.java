@@ -17,4 +17,6 @@ public interface ReservationService extends BaseService<ReservationCreateDto, Re
     ReservationGetDto confirmKeyPickup(UUID reservationId, KeyPickupRequestDto dto);
     ReservationGetDto confirmKeyReturn(UUID reservationId);
     KeyScanResponseDto scanKey(UUID keyId);
+    ReservationGetDto approve(UUID reservationId);
+    ReservationGetDto reject(UUID reservationId, String reason);
 }

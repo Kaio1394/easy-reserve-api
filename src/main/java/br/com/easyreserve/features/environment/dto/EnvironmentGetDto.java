@@ -12,6 +12,7 @@ public record EnvironmentGetDto(
         String name,
         String description,
         Integer capacity,
+        Boolean requiresApproval,
         Boolean active,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
@@ -27,6 +28,7 @@ public record EnvironmentGetDto(
                 entity.getName(),
                 entity.getDescription(),
                 entity.getCapacity(),
+                Boolean.TRUE.equals(entity.getRequiresApproval()),
                 entity.getActive(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()

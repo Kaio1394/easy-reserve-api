@@ -21,7 +21,9 @@ public record EnvironmentCreateDto(
         String description,
 
         @Positive(message = "A capacidade deve ser maior que zero")
-        Integer capacity
+        Integer capacity,
+
+        Boolean requiresApproval
 ) {
     public EnvironmentEntity toEntity(WorkspaceEntity workspace) {
         EnvironmentEntity entity = new EnvironmentEntity();
@@ -29,6 +31,7 @@ public record EnvironmentCreateDto(
         entity.setName(this.name);
         entity.setDescription(this.description);
         entity.setCapacity(this.capacity);
+        entity.setRequiresApproval(Boolean.TRUE.equals(this.requiresApproval));
         return entity;
     }
 }

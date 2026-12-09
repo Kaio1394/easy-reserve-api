@@ -32,6 +32,9 @@ public class EnvironmentEntity extends BaseEntity {
     @Column(nullable = false)
     private Boolean active = true;
 
+    @Column(name = "requires_approval", nullable = false)
+    private Boolean requiresApproval = false;
+
     @OneToMany(mappedBy = "environment")
     private List<KeyEntity> keys = new ArrayList<>();
 

@@ -68,4 +68,17 @@ public class ReservationController {
     public ResponseEntity<ReservationGetDto> confirmReturn(@PathVariable UUID id) {
         return ResponseEntity.ok(reservationService.confirmKeyReturn(id));
     }
+
+    @PostMapping("/{id}/approve")
+    public ResponseEntity<ReservationGetDto> approve(@PathVariable UUID id) {
+        return ResponseEntity.ok(reservationService.approve(id));
+    }
+
+    @PostMapping("/{id}/reject")
+    public ResponseEntity<ReservationGetDto> reject(
+            @PathVariable UUID id,
+            @RequestParam(required = false) String reason
+    ) {
+        return ResponseEntity.ok(reservationService.reject(id, reason));
+    }
 }

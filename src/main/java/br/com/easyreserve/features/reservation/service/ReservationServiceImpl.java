@@ -102,9 +102,9 @@ public class ReservationServiceImpl implements ReservationService {
             throw new RuntimeException("O horário de término deve ser posterior ao horário de início da reserva");
         }
 
-        List<ReservationEntity> activeEnvReservations = reservationRepository.findActiveByEnvironmentId(
+        List<ReservationEntity> activeEnvReservations = reservationRepository.findByEnvironmentIdAndStatusIn(
                 environment.getId(),
-                ReservationStatus.ACTIVE);
+                List.of(ReservationStatus.ACTIVE, ReservationStatus.PENDING_APPROVAL));
         assertNoOverlap(environment.getName(), activeEnvReservations, newStart, newEnd, null);
 
         KeyEntity key = keyRepository.findById(dto.keyId())
@@ -138,12 +138,18 @@ public class ReservationServiceImpl implements ReservationService {
 
         boolean receptionMode = workspace.isReceptionMode();
         boolean isOngoingNow = !now.isBefore(newStart) && now.isBefore(newEnd);
+        boolean needsApproval = Boolean.TRUE.equals(environment.getRequiresApproval())
+                && user.getRole() != Role.ADMIN
+                && user.getRole() != Role.OWNER;
         String generatedPin = null;
 
         ReservationEntity entity = dto.toEntity(workspace, environment, key, user);
         // Persiste explicitamente newStart e newEnd consistentes (evita endTime nulo e dupla leitura de LocalDateTime.now())
         entity.setStartTime(newStart);
         entity.setEndTime(newEnd);
+        if (needsApproval) {
+            entity.setStatus(ReservationStatus.PENDING_APPROVAL);
+        }
 
         if (receptionMode) {
             entity.setKeyCustodyStatus(KeyCustodyStatus.PENDING_PICKUP);
@@ -159,12 +165,13 @@ public class ReservationServiceImpl implements ReservationService {
         } else {
             entity.setKeyCustodyStatus(KeyCustodyStatus.AUTOMATIC);
             // A chave passa para o status EM USO (available = false) SOMENTE se a reserva
-            // está ocorrendo neste momento exato
-            if (isOngoingNow) {
+            // está aprovada/ativa e ocorrendo neste momento exato
+            if (!needsApproval && isOngoingNow) {
                 key.setAvailable(Boolean.FALSE);
                 keyRepository.save(key);
             } else {
                 boolean otherOngoingNow = activeEnvReservations.stream()
+                        .filter(r -> r.getStatus() == ReservationStatus.ACTIVE)
                         .filter(r -> r.getKey() != null && r.getKey().getId().equals(key.getId()))
                         .anyMatch(r -> {
                             LocalDateTime start = r.getStartTime() != null ? r.getStartTime() : now;
@@ -881,5 +888,72 @@ public class ReservationServiceImpl implements ReservationService {
         LocalDateTime effectiveEnd2 = end2 != null ? end2 : effectiveStart2.plusHours(1);
 
         return effectiveStart1.isBefore(effectiveEnd2) && effectiveStart2.isBefore(effectiveEnd1);
+    }
+
+    @Transactional
+    @Override
+    public ReservationGetDto approve(UUID reservationId) {
+        UserEntity currentUser = SecurityUtils.requireCurrentUser();
+        if (currentUser.getRole() != Role.ADMIN && currentUser.getRole() != Role.OWNER) {
+            throw new AccessDeniedException("Apenas administradores (ADMIN) ou proprietários (OWNER) podem aprovar reservas.");
+        }
+
+        ReservationEntity entity = reservationRepository.findByIdWithDetails(reservationId)
+                .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+
+        if (!Boolean.TRUE.equals(entity.getActive()) || entity.getStatus() != ReservationStatus.PENDING_APPROVAL) {
+            throw new RuntimeException("Esta reserva não está aguardando aprovação.");
+        }
+
+        entity.setStatus(ReservationStatus.ACTIVE);
+        entity = reservationRepository.save(entity);
+
+        LocalDateTime now = LocalDateTime.now();
+        boolean receptionMode = entity.getWorkspace().isReceptionMode();
+        boolean isOngoingNow = entity.getStartTime() != null
+                && !now.isBefore(entity.getStartTime())
+                && (entity.getEndTime() == null || now.isBefore(entity.getEndTime()));
+
+        if (!receptionMode && isOngoingNow && entity.getKey() != null) {
+            KeyEntity key = entity.getKey();
+            key.setAvailable(Boolean.FALSE);
+            keyRepository.save(key);
+        }
+
+        reservationHistoryService.recordHistory(
+                entity,
+                ReservationHistoryAction.UPDATED,
+                "Reserva aprovada por " + currentUser.getName(),
+                false
+        );
+
+        return ReservationGetDto.fromEntity(entity);
+    }
+
+    @Transactional
+    @Override
+    public ReservationGetDto reject(UUID reservationId, String reason) {
+        UserEntity currentUser = SecurityUtils.requireCurrentUser();
+        if (currentUser.getRole() != Role.ADMIN && currentUser.getRole() != Role.OWNER) {
+            throw new AccessDeniedException("Apenas administradores (ADMIN) ou proprietários (OWNER) podem recusar reservas.");
+        }
+
+        ReservationEntity entity = reservationRepository.findByIdWithDetails(reservationId)
+                .orElseThrow(() -> new RuntimeException("Reserva não encontrada"));
+        SecurityUtils.assertSameWorkspace(entity.getWorkspace().getId());
+
+        if (!Boolean.TRUE.equals(entity.getActive()) || entity.getStatus() != ReservationStatus.PENDING_APPROVAL) {
+            throw new RuntimeException("Esta reserva não está aguardando aprovação.");
+        }
+
+        entity.setStatus(ReservationStatus.CANCELLED);
+        entity = reservationRepository.save(entity);
+
+        String note = "Reserva recusada por " + currentUser.getName()
+                + (reason != null && !reason.isBlank() ? ": " + reason.trim() : "");
+        reservationHistoryService.recordHistory(entity, ReservationHistoryAction.CANCELLED, note, false);
+
+        return ReservationGetDto.fromEntity(entity);
     }
 }

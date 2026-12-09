@@ -19,6 +19,8 @@ public record EnvironmentUpdateDto(
         @Positive(message = "A capacidade deve ser maior que zero")
         Integer capacity,
 
-        Boolean active
+        Boolean active,
+
+        Boolean requiresApproval
 ) {
 }

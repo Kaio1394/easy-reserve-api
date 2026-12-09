@@ -799,7 +799,7 @@ public class ChatbotServiceImpl implements ChatbotService {
         }
 
         EnvironmentGetDto created = environmentService.add(
-                new EnvironmentCreateDto(workspaceId, name, description, capacity)
+                new EnvironmentCreateDto(workspaceId, name, description, capacity, null)
         );
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("success", true);
@@ -1045,7 +1045,7 @@ public class ChatbotServiceImpl implements ChatbotService {
         }
 
         EnvironmentGetDto updated = environmentService.update(
-                new EnvironmentUpdateDto(env.id(), newName, description, capacity, null)
+                new EnvironmentUpdateDto(env.id(), newName, description, capacity, null, null)
         );
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("success", true);

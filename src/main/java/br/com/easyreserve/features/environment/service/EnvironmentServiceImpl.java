@@ -101,6 +101,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         if (dto.active() != null) {
             entity.setActive(dto.active());
         }
+        if (dto.requiresApproval() != null) {
+            entity.setRequiresApproval(dto.requiresApproval());
+        }
 
         entity = environmentRepository.save(entity);
         return EnvironmentGetDto.fromEntity(entity);
